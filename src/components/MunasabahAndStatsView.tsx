@@ -92,13 +92,24 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
   const [searching, setSearching] = useState(false);
   const [searchInfo, setSearchInfo] = useState<{ totalMatches: number; note?: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(null);
     Promise.all([
-      fetch('/api/munasabah').then((r) => r.json()),
-      fetch('/api/statistics').then((r) => r.json()),
+      fetch('/api/munasabah', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal memuat jaringan munasabah dari PostgreSQL.');
+        return body;
+      }),
+      fetch('/api/statistics', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal menghitung statistik korpus dari PostgreSQL.');
+        return body;
+      }),
     ])
       .then(([mData, sData]) => {
         if (!active) return;
@@ -107,19 +118,23 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
         if (mData.edges?.length > 0) setSelectedEdge(mData.edges[0]);
         setStatsData(sData);
       })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err.message || 'Gagal memuat data analisis korpus.');
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   const runSearch = async (q: string) => {
     if (!q.trim()) return;
     setSearching(true);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`, { cache: 'no-store' });
       if (res.ok) {
         const d = await res.json();
         setSearchResults(d.results || []);
@@ -138,7 +153,27 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
   }, [initialQuery, mode]);
 
   if (loading) {
-    return <div className="h-80 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />;
+    return (
+      <div className="py-12 text-center space-y-4" role="status" aria-live="polite">
+        <div className="w-9 h-9 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
+        <p className="text-xs text-[#4A5D55] dark:text-[#B5C4BD]">Memuat peta munasabah dan statistik korpus dari PostgreSQL...</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="p-8 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4 max-w-lg mx-auto">
+        <p className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => setReloadTick((t) => t + 1)}
+          className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+        >
+          Coba Muat Ulang
+        </button>
+      </div>
+    );
   }
 
   // BAGIAN 10: MUNASABAH & HUBUNGAN ANTARAYAT (Interactive SVG Network Graph)
@@ -473,53 +508,80 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
       {statsData && (
         <>
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]">
-              <div className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">Token Permukaan Unik</div>
-              <div className="font-mono-data text-2xl font-semibold text-[#063D30] dark:text-white mt-1">
+            <div className="p-5 rounded-xl bg-[#163A5F] dark:bg-[#1A4673] border border-[#6FA1D6]/45 text-white">
+              <div className="text-xs font-medium text-[#B8D7F7]">Token Permukaan Unik</div>
+              <div className="font-mono-data text-2xl font-semibold text-white mt-1">
                 {statsData.corpusMetrics.uniqueSurfaceTokens.toLocaleString('id-ID')}
               </div>
-              <div className="text-[11px] text-[#737B76] dark:text-[#90A49B] mt-1">
+              <div className="text-[11px] text-[#D5E6F7] mt-1">
                 Dari {statsData.corpusMetrics.totalSurfaceTokens.toLocaleString('id-ID')} total token
               </div>
             </div>
-            <div className="p-5 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]">
-              <div className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">Bentuk Muncul Sekali (Hapax)</div>
-              <div className="font-mono-data text-2xl font-semibold text-[#063D30] dark:text-white mt-1">
+            <div className="p-5 rounded-xl bg-[#78531E] dark:bg-[#8A6124] border border-[#E0BE7F]/50 text-white">
+              <div className="text-xs font-medium text-[#F5DFB3]">Bentuk Muncul Sekali (Hapax)</div>
+              <div className="font-mono-data text-2xl font-semibold text-white mt-1">
                 {statsData.corpusMetrics.hapaxLegomenaSurfaceCount.toLocaleString('id-ID')}
               </div>
-              <div className="text-[11px] text-[#737B76] dark:text-[#90A49B] mt-1">
+              <div className="text-[11px] text-[#EFE2C8] mt-1">
                 Token permukaan unik frekuensi 1
               </div>
             </div>
-            <div className="p-5 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]">
-              <div className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">Rata-rata Ayat / Surah</div>
-              <div className="font-mono-data text-2xl font-semibold text-[#063D30] dark:text-white mt-1">
+            <div className="p-5 rounded-xl bg-[#114B4F] dark:bg-[#165D62] border border-[#6CC2C7]/45 text-white">
+              <div className="text-xs font-medium text-[#B5ECEF]">Rata-rata Ayat / Surah</div>
+              <div className="font-mono-data text-2xl font-semibold text-white mt-1">
                 {statsData.corpusMetrics.averageVersesPerSurah}
               </div>
-              <div className="text-[11px] text-[#737B76] dark:text-[#90A49B] mt-1">
+              <div className="text-[11px] text-[#D4F0F2] mt-1">
                 Dari 114 surah mushaf
               </div>
             </div>
-            <div className="p-5 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]">
-              <div className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">Rentang Panjang Surah</div>
-              <div className="font-mono-data text-xl font-semibold text-[#063D30] dark:text-white mt-1">
+            <div className="p-5 rounded-xl bg-[#5E2430] dark:bg-[#702B3A] border border-[#D994A2]/45 text-white">
+              <div className="text-xs font-medium text-[#F6C8D1]">Rentang Panjang Surah</div>
+              <div className="font-mono-data text-xl font-semibold text-white mt-1">
                 {statsData.corpusMetrics.shortestSurah.verseCount} – {statsData.corpusMetrics.longestSurah.verseCount} ayat
               </div>
-              <div className="text-[11px] text-[#737B76] dark:text-[#90A49B] mt-1">
+              <div className="text-[11px] text-[#F2DDE2] mt-1">
                 Al-Kawtsar / Al-&apos;Ashr / An-Nashr ↔ Al-Baqarah
               </div>
             </div>
           </section>
 
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Most Frequent Surface Tokens */}
-            <div className="lg:col-span-6 bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-              <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
-                Kata Arab Paling Sering Muncul (Korpus Imla&apos;i)
-              </h2>
-              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                {statsData.topTokens.map((t, i) => {
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Most Frequent Surface Tokens (Full 1-25) */}
+            <div className="lg:col-span-6 bg-gradient-to-br from-[#14294A] via-[#183358] to-[#0E243B] dark:from-[#0E1E38] dark:via-[#122645] dark:to-[#0A1829] border border-[#C7A56B]/55 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-white">
+                  Kata Arab Paling Sering Muncul (Korpus Imla&apos;i)
+                </h2>
+                <p className="text-xs text-[#C7D7EE] mt-1">
+                  Peringkat 1–3 Puncak Emas · 4–10 Zamrud · 11–25 Lapis · Klik kata untuk mencari ayat
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                {statsData.topTokens.slice(0, 25).map((t, i) => {
                   const maxC = statsData.topTokens[0]?.count || 1;
+                  const tier =
+                    i < 3
+                      ? {
+                          row: 'bg-[#C7A56B]/15 border-[#C7A56B]/40 hover:bg-[#C7A56B]/25',
+                          rank: 'text-[#F5DC9F] font-semibold',
+                          bar: 'bg-gradient-to-r from-[#C7A56B] to-[#F5DC9F]',
+                          count: 'text-[#F8E7BE]',
+                        }
+                      : i < 10
+                        ? {
+                            row: 'bg-[#249E78]/12 border-[#4FD1C5]/20 hover:bg-[#249E78]/25',
+                            rank: 'text-[#86EFAC]',
+                            bar: 'bg-gradient-to-r from-[#249E78] to-[#5FE0B7]',
+                            count: 'text-[#D6F5EA]',
+                          }
+                        : {
+                            row: 'bg-white/[0.04] border-white/10 hover:bg-white/[0.10]',
+                            rank: 'text-[#B8D7F7]',
+                            bar: 'bg-gradient-to-r from-[#4E8BC4] to-[#8DC4F0]',
+                            count: 'text-[#D3DCF2]',
+                          };
+
                   return (
                     <button
                       key={t.word}
@@ -528,21 +590,21 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                         setSearchQuery(t.word);
                         runSearch(t.word);
                       }}
-                      className="w-full grid grid-cols-12 items-center gap-2 text-xs py-1 hover:bg-[#F8F5EC] dark:hover:bg-[#022C22] rounded px-1 cursor-pointer"
+                      className={`w-full grid grid-cols-12 items-center gap-2 text-xs py-1.5 px-2.5 rounded-lg border transition-colors cursor-pointer ${tier.row}`}
                     >
-                      <span className="col-span-1 font-mono-data text-[#7A6438] dark:text-[#C7A56B]">
+                      <span className={`col-span-1 font-mono-data ${tier.rank}`}>
                         {i + 1}.
                       </span>
-                      <span className="col-span-3 font-arabic-standard text-lg text-right text-[#063D30] dark:text-white">
+                      <span className="col-span-3 font-arabic-standard text-lg leading-none text-right text-white">
                         {t.word}
                       </span>
-                      <div className="col-span-6 h-2 rounded-full bg-[#F2EDE1] dark:bg-[#022C22] overflow-hidden">
+                      <div className="col-span-6 h-2.5 rounded-full bg-[#091526]/85 overflow-hidden">
                         <div
                           style={{ width: `${(t.count / maxC) * 100}%` }}
-                          className="h-full bg-[#063D30] dark:bg-[#C7A56B]"
+                          className={`h-full rounded-full ${tier.bar}`}
                         />
                       </div>
-                      <span className="col-span-2 text-right font-mono-data text-[#5A6B63] dark:text-[#A9BBB3]">
+                      <span className={`col-span-2 text-right font-mono-data ${tier.count}`}>
                         {t.count.toLocaleString('id-ID')}
                       </span>
                     </button>
@@ -553,34 +615,42 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
 
             {/* Polysemous Words (Al-Wujuh wan-Nazha'ir) & Hapax */}
             <div className="lg:col-span-6 space-y-6">
-              <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-                <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+              <div className="bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   Kata Bermakna Majemuk (Al-Wujuh wan-Nazha&apos;ir)
                 </h2>
                 <div className="space-y-4">
-                  {statsData.polysemousWordsCurated.map((pw) => (
-                    <div
-                      key={pw.arabic}
-                      className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538] space-y-1.5 text-xs"
-                    >
-                      <div className="font-arabic-standard text-lg font-semibold text-[#063D30] dark:text-[#C7A56B]">
-                        {pw.arabic}
+                  {statsData.polysemousWordsCurated.map((pw, idx) => {
+                    const cardStyles = [
+                      'bg-[#143658]/90 border-[#78A6D8]/40 text-[#DCEAF7]',
+                      'bg-[#5A3E1B]/90 border-[#E0BE7F]/40 text-[#EFE1C6]',
+                      'bg-[#54212D]/90 border-[#D68E9E]/40 text-[#F4E1E5]',
+                    ];
+                    const style = cardStyles[idx % cardStyles.length];
+                    return (
+                      <div
+                        key={pw.arabic}
+                        className={`p-4 rounded-xl border space-y-1.5 text-xs ${style}`}
+                      >
+                        <div className="font-arabic-standard text-lg font-semibold text-[#F5DFB3]">
+                          {pw.arabic}
+                        </div>
+                        <ul className="space-y-1">
+                          {pw.meanings.map((m) => (
+                            <li key={m}>• {m}</li>
+                          ))}
+                        </ul>
+                        <div className="font-mono-data text-[11px] text-[#F5DFB3]/85">
+                          Rujukan: {pw.source}
+                        </div>
                       </div>
-                      <ul className="space-y-1 text-[#2A3B34] dark:text-[#DCE5E0]">
-                        {pw.meanings.map((m) => (
-                          <li key={m}>• {m}</li>
-                        ))}
-                      </ul>
-                      <div className="font-mono-data text-[11px] text-[#6B7A73] dark:text-[#9CB0A7]">
-                        Rujukan: {pw.source}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-3">
-                <h3 className="font-display text-xl font-semibold text-[#063D30] dark:text-white">
+              <div className="bg-[#0F464B] dark:bg-[#0B393E] border border-[#6BC0C5]/45 text-[#F8F5EC] rounded-2xl p-6 space-y-3">
+                <h3 className="font-display text-xl font-semibold text-white">
                   Contoh Kata Muncul Sekali dalam Bentuk Permukaan
                 </h3>
                 <div className="flex flex-wrap gap-2">
@@ -592,7 +662,7 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                         setSearchQuery(w);
                         runSearch(w);
                       }}
-                      className="px-3 py-1 rounded-lg bg-[#F8F5EC] dark:bg-[#022C22] border border-[#D8D0C0] dark:border-[#124538] font-arabic-standard text-base hover:border-[#C7A56B] cursor-pointer"
+                      className="px-3 py-1 rounded-lg bg-[#063D30] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#C7A56B]/45 font-arabic-standard text-base transition-colors cursor-pointer"
                     >
                       {w}
                     </button>

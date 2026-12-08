@@ -80,13 +80,24 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
   const [selectedEditionSlug, setSelectedEditionSlug] = useState('madinah-1441');
   const [refCategory, setRefCategory] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(null);
     Promise.all([
-      fetch('/api/ulum').then((r) => r.json()),
-      fetch('/api/references').then((r) => r.json()),
+      fetch('/api/ulum', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal memuat bab Ulumul Qur\'an dari PostgreSQL.');
+        return body;
+      }),
+      fetch('/api/references', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal memuat referensi kitab dari PostgreSQL.');
+        return body;
+      }),
     ])
       .then(([uData, rData]) => {
         if (!active) return;
@@ -95,31 +106,60 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
         setReferences(rData.references || []);
         setEditions(rData.editions || []);
       })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err.message || 'Gagal memuat data perpustakaan.');
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   if (loading) {
-    return <div className="h-80 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />;
+    return (
+      <div className="py-12 text-center space-y-4" role="status" aria-live="polite">
+        <div className="w-9 h-9 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
+        <p className="text-xs text-[#4A5D55] dark:text-[#B5C4BD]">Memuat Ulumul Qur&apos;an, edisi mushaf, dan referensi dari PostgreSQL...</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="p-8 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4 max-w-lg mx-auto">
+        <p className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => setReloadTick((t) => t + 1)}
+          className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+        >
+          Coba Muat Ulang
+        </button>
+      </div>
+    );
   }
 
   // BAGIAN 12: STRUKTUR MUSHAF & TILAWAH
   if (mode === 'mushaf') {
     const activeEdition = editions.find((e) => e.slug === selectedEditionSlug) || editions[0];
+    const sajdahTones = [
+      'bg-[#063D30] border-[#72C2A8]/40',
+      'bg-[#143658] border-[#78A6D8]/40',
+      'bg-[#252B54] border-[#9AA6E0]/40',
+    ];
     return (
       <div className="space-y-8">
-        <div className="border-b border-[#D8D0C0] dark:border-[#124538] pb-6">
-          <p className="text-xs uppercase tracking-widest text-[#7A6438] dark:text-[#C7A56B]">
+        <div className="bg-gradient-to-br from-[#063D30] via-[#0A4A3B] to-[#143658] border border-[#C7A56B]/45 rounded-2xl p-6 lg:p-8 text-[#F8F5EC]">
+          <p className="text-xs uppercase tracking-widest text-[#E5C384]">
             Rasm, Qira&apos;at &amp; Anatomi Mushaf
           </p>
-          <h1 className="font-display text-3xl lg:text-4xl font-semibold text-[#063D30] dark:text-white mt-1">
+          <h1 className="font-display text-3xl lg:text-4xl font-semibold text-white mt-1.5">
             Struktur Mushaf dan Ilmu Tilawah
           </h1>
-          <p className="text-sm text-[#4A5D55] dark:text-[#B5C4BD] mt-2 max-w-3xl">
+          <p className="text-sm text-[#E5DEC9] mt-2.5 max-w-3xl leading-relaxed">
             Jumlah halaman dan baris per halaman bukan karakteristik universal teks Al-Qur&apos;an, melainkan
             bergantung pada tata letak edisi cetak mushaf. Demikian pula variasi qira&apos;at mutawatirah
             adalah kekayaan periwayatan sanad sahih, bukan kesalahan teks.
@@ -127,9 +167,9 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
         </div>
 
         {/* Mushaf Edition Selector */}
-        <section className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-5">
+        <section className="bg-[#1C2747] dark:bg-[#131C36] border border-[#C7A56B]/50 rounded-2xl p-6 space-y-5 text-[#F8F5EC]">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+            <h2 className="font-display text-2xl font-semibold text-white">
               Perbandingan Edisi Mushaf Standar
             </h2>
             <div className="flex flex-wrap gap-1.5">
@@ -138,10 +178,10 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                   key={ed.slug}
                   type="button"
                   onClick={() => setSelectedEditionSlug(ed.slug)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     selectedEditionSlug === ed.slug
-                      ? 'bg-[#063D30] text-white'
-                      : 'bg-[#F2EDE1] dark:bg-[#022C22] text-[#4A5D55] dark:text-[#A9BBB3]'
+                      ? 'bg-[#C7A56B] text-[#022C22] font-semibold border border-[#F5DFB3]/60'
+                      : 'bg-[#0F172E] border border-[#C7A56B]/30 text-[#DFD8CA] hover:border-[#C7A56B] hover:text-white'
                   }`}
                 >
                   {ed.name.split('(')[0].trim()}
@@ -153,39 +193,41 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
           {activeEdition && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
               <dl className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22]">
-                  <dt className="text-[#7A6438] dark:text-[#C7A56B]">Total Halaman</dt>
-                  <dd className="font-mono-data text-2xl font-semibold text-[#063D30] dark:text-white mt-1">
+                <div className="p-4 rounded-xl bg-[#143658] border border-[#78A6D8]/45">
+                  <dt className="text-[#B8D7F7] font-medium">Total Halaman</dt>
+                  <dd className="font-mono-data text-2xl font-semibold text-white mt-1">
                     {activeEdition.totalPages}
                   </dd>
                 </div>
-                <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22]">
-                  <dt className="text-[#7A6438] dark:text-[#C7A56B]">Total Ayat ({activeEdition.countingSystem})</dt>
-                  <dd className="font-mono-data text-2xl font-semibold text-[#063D30] dark:text-white mt-1">
+                <div className="p-4 rounded-xl bg-[#78531E] border border-[#E0BE7F]/50">
+                  <dt className="text-[#F5DFB3] font-medium">Total Ayat ({activeEdition.countingSystem})</dt>
+                  <dd className="font-mono-data text-2xl font-semibold text-white mt-1">
                     {activeEdition.totalVersesCount.toLocaleString('id-ID')}
                   </dd>
                 </div>
-                <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22]">
-                  <dt className="text-[#7A6438] dark:text-[#C7A56B]">Riwayat Qira&apos;at</dt>
-                  <dd className="text-sm font-semibold text-[#063D30] dark:text-white mt-1">
+                <div className="p-4 rounded-xl bg-[#114B4F] border border-[#6CC2C7]/45">
+                  <dt className="text-[#B5ECEF] font-medium">Riwayat Qira&apos;at</dt>
+                  <dd className="text-sm font-semibold text-white mt-1">
                     {activeEdition.riwayat}
                   </dd>
                 </div>
-                <div className="col-span-2 sm:col-span-3 p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22]">
-                  <dt className="text-[#7A6438] dark:text-[#C7A56B]">Baris &amp; Kaidah Rasm</dt>
-                  <dd className="text-sm text-[#14241E] dark:text-white mt-1">
+                <div className="col-span-2 sm:col-span-3 p-4 rounded-xl bg-[#5E2430] border border-[#D994A2]/45">
+                  <dt className="text-[#F6C8D1] font-medium">Baris &amp; Kaidah Rasm</dt>
+                  <dd className="text-sm font-medium text-[#F8F5EC] mt-1">
                     {activeEdition.linesPerPage} · {activeEdition.rasm}
                   </dd>
                 </div>
               </dl>
 
-              <div className="lg:col-span-5 p-5 rounded-xl bg-[#063D30] text-[#F8F5EC] space-y-2">
-                <span className="text-xs uppercase tracking-widest text-[#C7A56B]">
-                  Catatan Tata Letak &amp; Penerbit
-                </span>
-                <h3 className="font-display text-xl font-semibold text-white">{activeEdition.name}</h3>
-                <p className="text-xs text-[#DFD8CA] leading-relaxed">{activeEdition.layoutNotes}</p>
-                <p className="text-[11px] font-mono-data text-[#C7A56B] pt-2">
+              <div className="lg:col-span-5 p-5 rounded-xl bg-[#063D30] border border-[#C7A56B]/45 text-[#F8F5EC] space-y-2 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <span className="text-xs uppercase tracking-widest text-[#E5C384]">
+                    Catatan Tata Letak &amp; Penerbit
+                  </span>
+                  <h3 className="font-display text-xl font-semibold text-white">{activeEdition.name}</h3>
+                  <p className="text-xs text-[#E5DEC9] leading-relaxed">{activeEdition.layoutNotes}</p>
+                </div>
+                <p className="text-[11px] font-mono-data text-[#F5DFB3] pt-2">
                   Penerbit: {activeEdition.publisher}
                 </p>
               </div>
@@ -194,29 +236,29 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
         </section>
 
         {/* 30 Juz, 60 Hizb, 240 Rubu', Basmalah, Waqaf, Ayat Sajdah */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 rounded-2xl p-6 space-y-4 text-[#F8F5EC]">
+            <h2 className="font-display text-2xl font-semibold text-white">
               Unit Pembagian Mushaf &amp; Basmalah
             </h2>
-            <dl className="space-y-3 text-sm text-[#2A3B34] dark:text-[#DCE5E0]">
-              <div>
-                <dt className="font-semibold text-[#063D30] dark:text-[#C7A56B]">30 Juz · 60 Hizb · 240 Rubu&apos;</dt>
-                <dd className="text-xs mt-0.5 leading-relaxed">
+            <dl className="space-y-3 text-sm">
+              <div className="p-4 rounded-xl bg-[#0A4E3E] border border-[#72C2A8]/35">
+                <dt className="font-semibold text-[#F5DFB3]">30 Juz · 60 Hizb · 240 Rubu&apos;</dt>
+                <dd className="text-xs text-[#E8E2D4] mt-1 leading-relaxed">
                   Setiap Juz terbagi menjadi 2 Hizb, dan tiap Hizb dibagi menjadi 4 Rubu&apos; (seperempat hizb)
                   untuk memudahkan pembagian bacaan harian (khatam 30 hari).
                 </dd>
               </div>
-              <div>
-                <dt className="font-semibold text-[#063D30] dark:text-[#C7A56B]">7 Manzil &amp; 558 Ruku&apos;</dt>
-                <dd className="text-xs mt-0.5 leading-relaxed">
+              <div className="p-4 rounded-xl bg-[#143658] border border-[#78A6D8]/35">
+                <dt className="font-semibold text-[#B8D7F7]">7 Manzil &amp; 558 Ruku&apos;</dt>
+                <dd className="text-xs text-[#E5ECF4] mt-1 leading-relaxed">
                   7 Manzil memudahkan khatam dalam sepekan (Fami bisyauqin), sedangkan Ruku&apos; (tanda ع pada mushaf
                   Asia Selatan/Indonesia tertentu) menandai kesatuan paragraf tematik saat shalat tarawih/tilawah.
                 </dd>
               </div>
-              <div>
-                <dt className="font-semibold text-[#063D30] dark:text-[#C7A56B]">Basmalah (114 Kemunculan)</dt>
-                <dd className="text-xs mt-0.5 leading-relaxed">
+              <div className="p-4 rounded-xl bg-[#5A3E1B] border border-[#E0BE7F]/40">
+                <dt className="font-semibold text-[#F5DFB3]">Basmalah (114 Kemunculan)</dt>
+                <dd className="text-xs text-[#F3EBDC] mt-1 leading-relaxed">
                   Basmalah membuka 113 surah (tidak di awal QS. At-Taubah), namun muncul dua kali di Surah An-Naml:
                   pembuka surah dan di dalam QS. An-Naml: 30 (surat Nabi Sulaiman).
                 </dd>
@@ -224,22 +266,24 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
             </dl>
           </div>
 
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+          <div className="bg-[#0F464B] dark:bg-[#0B393E] border border-[#6BC0C5]/45 rounded-2xl p-6 space-y-4 text-[#F8F5EC]">
+            <h2 className="font-display text-2xl font-semibold text-white">
               15 Ayat Sajdah (Sujud Tilawah)
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-              {SAJDAH_VERSES.map((sv) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {SAJDAH_VERSES.map((sv, idx) => (
                 <button
                   key={sv.key}
                   type="button"
                   onClick={() => onNavigate('verse', { verseKey: sv.key })}
-                  className="text-left p-2.5 rounded-lg bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538] hover:border-[#C7A56B] text-xs cursor-pointer"
+                  className={`group text-left p-3 rounded-xl border transition-colors text-xs cursor-pointer ${sajdahTones[idx % sajdahTones.length]} hover:bg-[#C7A56B] hover:border-[#F5DFB3]`}
                 >
-                  <div className="font-mono-data font-semibold text-[#063D30] dark:text-[#C7A56B]">
+                  <div className="font-mono-data font-semibold text-[#F5DFB3] group-hover:text-[#022C22]">
                     QS. {sv.key} · {sv.surah}
                   </div>
-                  <div className="text-[11px] text-[#5A6B63] dark:text-[#A9BBB3]">{sv.status}</div>
+                  <div className="text-[11px] text-[#DFD8CA] group-hover:text-[#14241E] mt-0.5">
+                    {sv.status}
+                  </div>
                 </button>
               ))}
             </div>

@@ -1,5 +1,5 @@
 import { count } from 'drizzle-orm';
-import { db } from '../db/index.ts';
+import { db, withDbRetry } from '../db/index.ts';
 import {
   asbabAlNuzul,
   mushafEditions,
@@ -93,8 +93,14 @@ export async function ensureDatabaseSeeded(): Promise<{
 
   activeSeedPromise = (async () => {
     try {
-      const [{ value: existingSurahs }] = await db.select({ value: count() }).from(surahs);
-      const [{ value: existingVerses }] = await db.select({ value: count() }).from(verses);
+      const [{ value: existingSurahs }, { value: existingVerses }] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select({ value: count() }).from(surahs).then((r) => r[0]),
+            db.select({ value: count() }).from(verses).then((r) => r[0]),
+          ]),
+        'seed-check'
+      );
 
       if (Number(existingSurahs) === 114 && Number(existingVerses) >= 6236) {
         return {

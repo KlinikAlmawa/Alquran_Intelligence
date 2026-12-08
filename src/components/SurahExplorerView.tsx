@@ -81,31 +81,81 @@ export const SurahExplorerView: React.FC<SurahExplorerViewProps> = ({ surahs, on
     });
   };
 
+  const JEWEL_PANEL_THEMES = [
+    {
+      surface: 'bg-[#063D30] dark:bg-[#084C3C] border-[#C7A56B]/45 hover:border-[#E5C384]',
+      subtitle: 'text-[#D0DFD9]',
+      arabic: 'text-[#E5C384]',
+      divider: 'border-[#C7A56B]/30 text-[#D7E4DF]',
+    },
+    {
+      surface: 'bg-[#143658] dark:bg-[#19426B] border-[#78A6D8]/45 hover:border-[#A4C7EE]',
+      subtitle: 'text-[#CCE0F5]',
+      arabic: 'text-[#F0D39A]',
+      divider: 'border-[#78A6D8]/30 text-[#D5E6F7]',
+    },
+    {
+      surface: 'bg-[#5A3E1B] dark:bg-[#6B4A21] border-[#E0BE7F]/45 hover:border-[#F2D59B]',
+      subtitle: 'text-[#EFE1C6]',
+      arabic: 'text-[#F5DFB3]',
+      divider: 'border-[#E0BE7F]/30 text-[#F2E6CE]',
+    },
+    {
+      surface: 'bg-[#0F464B] dark:bg-[#14585E] border-[#6BC0C5]/45 hover:border-[#94DCE0]',
+      subtitle: 'text-[#C8EBED]',
+      arabic: 'text-[#E5C384]',
+      divider: 'border-[#6BC0C5]/30 text-[#D4F0F2]',
+    },
+    {
+      surface: 'bg-[#54212D] dark:bg-[#662837] border-[#D68E9E]/45 hover:border-[#ECB2BF]',
+      subtitle: 'text-[#F2D9DF]',
+      arabic: 'text-[#F3CFA0]',
+      divider: 'border-[#D68E9E]/30 text-[#F4E1E5]',
+    },
+    {
+      surface: 'bg-[#252B54] dark:bg-[#2F3769] border-[#9298DC]/45 hover:border-[#B5BAF0]',
+      subtitle: 'text-[#D6DAFA]',
+      arabic: 'text-[#E5C384]',
+      divider: 'border-[#9298DC]/30 text-[#E0E3FA]',
+    },
+  ];
+
   const renderSurahCard = (s: SurahSummary, isMarqueeCard: boolean, isClone = false) => {
     const isSelected = selectedSurahNumber === s.number;
     const wasClicked = clickedSurahNumbers.has(s.number);
+    const jewelTheme = JEWEL_PANEL_THEMES[(s.number - 1) % JEWEL_PANEL_THEMES.length];
 
     const cardSurfaceClass = isSelected
-      ? 'bg-[#063D30] dark:bg-[#C7A56B] border-[#C7A56B] dark:border-[#F8F5EC] text-white dark:text-[#022C22] shadow-md'
+      ? 'bg-[#C7A56B] dark:bg-[#DFB76E] border-[#022C22] dark:border-white text-[#022C22] shadow-lg'
       : wasClicked
-        ? 'bg-[#FBF3E0] dark:bg-[#0B3C30] border-[#C7A56B] dark:border-[#C7A56B]/75 text-[#14241E] dark:text-white'
-        : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538] hover:border-[#C7A56B]';
+        ? 'bg-[#F4E7CC] dark:bg-[#234E42] border-[#C7A56B] text-[#063D30] dark:text-[#F8F5EC]'
+        : `${jewelTheme.surface} text-white`;
 
     const titleClass = isSelected
-      ? 'text-white dark:text-[#022C22]'
-      : 'text-[#063D30] dark:text-white group-hover:text-[#967336] dark:group-hover:text-[#C7A56B]';
+      ? 'text-[#022C22]'
+      : wasClicked
+        ? 'text-[#063D30] dark:text-white'
+        : 'text-white group-hover:text-[#F5DFB3]';
 
     const subtitleClass = isSelected
-      ? 'text-[#DFD8CA] dark:text-[#143D32]'
-      : 'text-[#5A6B63] dark:text-[#A9BBB3]';
+      ? 'text-[#143D32]'
+      : wasClicked
+        ? 'text-[#4A5D55] dark:text-[#CFE0D9]'
+        : jewelTheme.subtitle;
 
     const arabicClass = isSelected
-      ? 'text-[#C7A56B] dark:text-[#022C22]'
-      : 'text-[#063D30] dark:text-[#C7A56B]';
+      ? 'text-[#022C22]'
+      : wasClicked
+        ? 'text-[#7A531E] dark:text-[#E5C384]'
+        : jewelTheme.arabic;
 
     const footerDividerClass = isSelected
-      ? 'border-[#C7A56B]/40 dark:border-[#022C22]/25 text-[#E4DFD3] dark:text-[#022C22]'
-      : 'border-[#EAE4D7] dark:border-[#124538] text-[#5A6B63] dark:text-[#A9BBB3]';
+      ? 'border-[#022C22]/25 text-[#022C22]'
+      : wasClicked
+        ? 'border-[#C7A56B]/45 text-[#4A5D55] dark:text-[#D0DFD9]'
+        : jewelTheme.divider;
+
+    const rosetteVariant = isSelected ? 'active' : wasClicked ? 'visited' : 'jewel';
 
     return (
       <button
@@ -119,7 +169,7 @@ export const SurahExplorerView: React.FC<SurahExplorerViewProps> = ({ surahs, on
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <AyahRosette number={s.number} active={isSelected} />
+            <AyahRosette number={s.number} variant={rosetteVariant} />
             <div className="min-w-0">
               <h2 className={`font-display text-xl font-semibold truncate transition-colors duration-300 ${titleClass}`}>
                 {s.nameLatin}
@@ -139,7 +189,7 @@ export const SurahExplorerView: React.FC<SurahExplorerViewProps> = ({ surahs, on
             {s.revelationType} · Wahyu #{s.revelationOrder ?? '-'}
           </span>
           {isSelected ? (
-            <span className="font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[#C7A56B] dark:text-[#022C22]">
+            <span className="font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[#022C22]">
               <span>Buka Detail</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>

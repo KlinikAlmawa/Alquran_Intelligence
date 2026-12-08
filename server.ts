@@ -1,8 +1,7 @@
 import express from 'express';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
-import { db } from './src/db/index.ts';
+import { checkDatabaseHealth, db, withDbRetry } from './src/db/index.ts';
 import {
   bookmarks,
   editorialSubmissions,
@@ -21,40 +20,86 @@ import {
   verses,
   verseThemes,
 } from './src/db/schema.ts';
-import { AuthRequest, requireAuth, requireEditorialRole } from './src/middleware/auth.ts';
+import { type AuthRequest, requireAuth, requireEditorialRole } from './src/middleware/auth.ts';
 import { ensureDatabaseSeeded, stripArabicDiacritics } from './src/services/seedService.ts';
 import { getFullVerseDissection } from './src/services/quranDetailService.ts';
 import { ULUM_QUIZ_BANK } from './src/data/storiesAndMunasabah.ts';
 
+function formatApiError(error: unknown, fallbackMessage: string) {
+  const errObj = error as { code?: string; message?: string };
+  return {
+    error: fallbackMessage,
+    code: errObj?.code || 'INTERNAL_DB_ERROR',
+  };
+}
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT || 3000);
 
   app.use(express.json({ limit: '2mb' }));
 
-  // Trigger non-blocking background seed check when first API request arrives,
-  // or await ensureDatabaseSeeded inside data endpoints (lazy on-demand, no top-level startup loop!).
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'Al-Qur\'an Intelligence API' });
+  app.use('/api', (req, res, next) => {
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      const durationMs = Date.now() - startedAt;
+      if (res.statusCode >= 500 || durationMs > 2500) {
+        console.log(
+          `[API] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${durationMs}ms)`
+        );
+      }
+    });
+    next();
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    const health = await checkDatabaseHealth();
+    if (!health.connected) {
+      return res.status(503).json({
+        ok: false,
+        service: 'Al-Qur\'an Intelligence API',
+        database: {
+          connected: false,
+          latencyMs: health.latencyMs,
+          errorCode: health.errorCode,
+        },
+        error: 'Koneksi PostgreSQL sedang tidak tersedia.',
+      });
+    }
+    res.json({
+      ok: true,
+      service: 'Al-Qur\'an Intelligence API',
+      database: {
+        connected: true,
+        latencyMs: health.latencyMs,
+        surahs: health.surahCount,
+        verses: health.verseCount,
+        juz: health.juzCount,
+      },
+    });
   });
 
   // 1. Overview & Dashboard Statistics (BAGIAN 2)
   app.get('/api/overview', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const [allSurahs, editions, juzRows] = await Promise.all([
-        db.select().from(surahs).orderBy(asc(surahs.number)),
-        db.select().from(mushafEditions).orderBy(asc(mushafEditions.id)),
-        db
-          .select({
-            juzNumber: verses.juzNumber,
-            verseCount: sql<number>`count(*)::int`,
-            wordCount: sql<number>`coalesce(sum(${verses.wordCount}), 0)::int`,
-          })
-          .from(verses)
-          .groupBy(verses.juzNumber)
-          .orderBy(asc(verses.juzNumber)),
-      ]);
+      const [allSurahs, editions, juzRows] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(surahs).orderBy(asc(surahs.number)),
+            db.select().from(mushafEditions).orderBy(asc(mushafEditions.id)),
+            db
+              .select({
+                juzNumber: verses.juzNumber,
+                verseCount: sql<number>`count(*)::int`,
+                wordCount: sql<number>`coalesce(sum(${verses.wordCount}), 0)::int`,
+              })
+              .from(verses)
+              .groupBy(verses.juzNumber)
+              .orderBy(asc(verses.juzNumber)),
+          ]),
+        'GET /api/overview'
+      );
 
       const totalVerses = allSurahs.reduce((acc, s) => acc + s.verseCount, 0);
       const totalWords = allSurahs.reduce((acc, s) => acc + s.wordCount, 0);
@@ -112,8 +157,8 @@ async function startServer() {
         mushafEditions: editions,
       });
     } catch (error) {
-      console.error('GET /api/overview error:', error);
-      res.status(500).json({ error: 'Gagal memuat ringkasan data Al-Qur\'an.' });
+      console.error('[API] GET /api/overview error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat korpus Al-Qur\'an dari PostgreSQL.'));
     }
   });
 
@@ -123,7 +168,10 @@ async function startServer() {
       await ensureDatabaseSeeded();
       const { sort = 'mushaf', type = 'all', juz, q } = req.query as Record<string, string>;
 
-      let rows = await db.select().from(surahs).orderBy(asc(surahs.number));
+      let rows = await withDbRetry(
+        () => db.select().from(surahs).orderBy(asc(surahs.number)),
+        'GET /api/surahs'
+      );
 
       if (type === 'Makkiyah' || type === 'Madaniyah') {
         rows = rows.filter((s) => s.revelationType === type);
@@ -170,10 +218,14 @@ async function startServer() {
         return res.status(400).json({ error: 'Nomor surah tidak valid (harus 1–114).' });
       }
 
-      const [surahRows, verseRows] = await Promise.all([
-        db.select().from(surahs).where(eq(surahs.id, id)).limit(1),
-        db.select().from(verses).where(eq(verses.surahId, id)).orderBy(asc(verses.verseNumber)),
-      ]);
+      const [surahRows, verseRows] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(surahs).where(eq(surahs.id, id)).limit(1),
+            db.select().from(verses).where(eq(verses.surahId, id)).orderBy(asc(verses.verseNumber)),
+          ]),
+        `GET /api/surahs/${id}`
+      );
 
       if (surahRows.length === 0) {
         return res.status(404).json({ error: 'Surah tidak ditemukan.' });
@@ -184,8 +236,8 @@ async function startServer() {
         verses: verseRows,
       });
     } catch (error) {
-      console.error('GET /api/surahs/:id error:', error);
-      res.status(500).json({ error: 'Gagal memuat detail surah.' });
+      console.error('[API] GET /api/surahs/:id error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat detail surah dari PostgreSQL.'));
     }
   });
 
@@ -197,14 +249,14 @@ async function startServer() {
       if (!/^\d{1,3}:\d{1,3}$/.test(key)) {
         return res.status(400).json({ error: 'Format kunci ayat tidak valid. Gunakan format surah:ayat, misal 2:255.' });
       }
-      const data = await getFullVerseDissection(key);
+      const data = await withDbRetry(() => getFullVerseDissection(key), `GET /api/verses/${key}`);
       if (!data) {
         return res.status(404).json({ error: 'Ayat tidak ditemukan.' });
       }
       res.json(data);
     } catch (error) {
-      console.error('GET /api/verses/:key error:', error);
-      res.status(500).json({ error: 'Gagal membedah data ayat.' });
+      console.error('[API] GET /api/verses/:key error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal membedah data ayat dari PostgreSQL.'));
     }
   });
 
@@ -222,34 +274,38 @@ async function startServer() {
       const isArabic = /[\u0600-\u06FF]/.test(q);
       const cleanQ = isArabic ? stripArabicDiacritics(q) : q;
 
-      const matched = await db
-        .select({
-          verseKey: verses.verseKey,
-          surahId: verses.surahId,
-          verseNumber: verses.verseNumber,
-          textUthmani: verses.textUthmani,
-          textSimple: verses.textSimple,
-          translationId: verses.translationId,
-          translationEn: verses.translationEn,
-          juzNumber: verses.juzNumber,
-          pageMadinah: verses.pageMadinah,
-          revelationType: verses.revelationType,
-          surahNameLatin: surahs.nameLatin,
-          surahNameArabic: surahs.nameArabic,
-        })
-        .from(verses)
-        .innerJoin(surahs, eq(verses.surahId, surahs.id))
-        .where(
-          isArabic
-            ? ilike(verses.textClean, `%${cleanQ}%`)
-            : or(
-                ilike(verses.translationId, `%${cleanQ}%`),
-                ilike(verses.translationEn, `%${cleanQ}%`),
-                eq(verses.verseKey, cleanQ)
-              )
-        )
-        .orderBy(asc(verses.surahId), asc(verses.verseNumber))
-        .limit(limit);
+      const matched = await withDbRetry(
+        () =>
+          db
+            .select({
+              verseKey: verses.verseKey,
+              surahId: verses.surahId,
+              verseNumber: verses.verseNumber,
+              textUthmani: verses.textUthmani,
+              textSimple: verses.textSimple,
+              translationId: verses.translationId,
+              translationEn: verses.translationEn,
+              juzNumber: verses.juzNumber,
+              pageMadinah: verses.pageMadinah,
+              revelationType: verses.revelationType,
+              surahNameLatin: surahs.nameLatin,
+              surahNameArabic: surahs.nameArabic,
+            })
+            .from(verses)
+            .innerJoin(surahs, eq(verses.surahId, surahs.id))
+            .where(
+              isArabic
+                ? ilike(verses.textClean, `%${cleanQ}%`)
+                : or(
+                    ilike(verses.translationId, `%${cleanQ}%`),
+                    ilike(verses.translationEn, `%${cleanQ}%`),
+                    eq(verses.verseKey, cleanQ)
+                  )
+            )
+            .orderBy(asc(verses.surahId), asc(verses.verseNumber))
+            .limit(limit),
+        'GET /api/search'
+      );
 
       res.json({
         query: q,
@@ -259,26 +315,30 @@ async function startServer() {
         note: 'Pencarian Arab menormalisasi harakat dan alif washl/hamzah untuk akurasi pencarian teks mushaf.',
       });
     } catch (error) {
-      console.error('GET /api/search error:', error);
-      res.status(500).json({ error: 'Gagal menjalankan pencarian korpus ayat.' });
+      console.error('[API] GET /api/search error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal menjalankan pencarian korpus ayat.'));
     }
   });
 
   app.get('/api/statistics', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const [allVerses, allSurahs] = await Promise.all([
-        db
-          .select({
-            textClean: verses.textClean,
-            wordCount: verses.wordCount,
-            letterCount: verses.letterCount,
-            juzNumber: verses.juzNumber,
-            revelationType: verses.revelationType,
-          })
-          .from(verses),
-        db.select().from(surahs).orderBy(asc(surahs.number)),
-      ]);
+      const [allVerses, allSurahs] = await withDbRetry(
+        () =>
+          Promise.all([
+            db
+              .select({
+                textClean: verses.textClean,
+                wordCount: verses.wordCount,
+                letterCount: verses.letterCount,
+                juzNumber: verses.juzNumber,
+                revelationType: verses.revelationType,
+              })
+              .from(verses),
+            db.select().from(surahs).orderBy(asc(surahs.number)),
+          ]),
+        'GET /api/statistics'
+      );
 
       const tokenFreq = new Map<string, number>();
       let totalSurfaceTokens = 0;
@@ -304,7 +364,8 @@ async function startServer() {
           uniqueSurfaceTokens: tokenFreq.size,
           totalSurfaceTokens,
           hapaxLegomenaSurfaceCount: hapaxCount,
-          averageVersesPerSurah: Number((allVerses.length / allSurahs.length).toFixed(2)),
+          averageVersesPerSurah:
+            allSurahs.length > 0 ? Number((allVerses.length / allSurahs.length).toFixed(2)) : 0,
           longestSurah: allSurahs.reduce((max, s) => (s.verseCount > max.verseCount ? s : max), allSurahs[0]),
           shortestSurah: allSurahs.reduce((min, s) => (s.verseCount < min.verseCount ? s : min), allSurahs[0]),
         },
@@ -356,14 +417,18 @@ async function startServer() {
   app.get('/api/history', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const stages = await db
-        .select()
-        .from(revelationChronology)
-        .orderBy(asc(revelationChronology.orderIndex));
+      const stages = await withDbRetry(
+        () =>
+          db
+            .select()
+            .from(revelationChronology)
+            .orderBy(asc(revelationChronology.orderIndex)),
+        'GET /api/history'
+      );
       res.json({ stages });
     } catch (error) {
-      console.error('GET /api/history error:', error);
-      res.status(500).json({ error: 'Gagal memuat linimasa sejarah wahyu.' });
+      console.error('[API] GET /api/history error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat linimasa sejarah wahyu.'));
     }
   });
 
@@ -371,11 +436,14 @@ async function startServer() {
   app.get('/api/ulum', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const chapters = await db.select().from(ulumChapters).orderBy(asc(ulumChapters.orderIndex));
+      const chapters = await withDbRetry(
+        () => db.select().from(ulumChapters).orderBy(asc(ulumChapters.orderIndex)),
+        'GET /api/ulum'
+      );
       res.json({ chapters, quiz: ULUM_QUIZ_BANK });
     } catch (error) {
-      console.error('GET /api/ulum error:', error);
-      res.status(500).json({ error: 'Gagal memuat bab Ulumul Qur\'an.' });
+      console.error('[API] GET /api/ulum error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat bab Ulumul Qur\'an.'));
     }
   });
 
@@ -383,22 +451,26 @@ async function startServer() {
   app.get('/api/themes', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const [themes, mappings] = await Promise.all([
-        db.select().from(quranThemes).orderBy(asc(quranThemes.id)),
-        db
-          .select({
-            themeId: verseThemes.themeId,
-            relevanceJustification: verseThemes.relevanceJustification,
-            tafsirSourceRef: verseThemes.tafsirSourceRef,
-            verseKey: verses.verseKey,
-            textUthmani: verses.textUthmani,
-            translationId: verses.translationId,
-            surahNameLatin: surahs.nameLatin,
-          })
-          .from(verseThemes)
-          .innerJoin(verses, eq(verseThemes.verseId, verses.id))
-          .innerJoin(surahs, eq(verses.surahId, surahs.id)),
-      ]);
+      const [themes, mappings] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(quranThemes).orderBy(asc(quranThemes.id)),
+            db
+              .select({
+                themeId: verseThemes.themeId,
+                relevanceJustification: verseThemes.relevanceJustification,
+                tafsirSourceRef: verseThemes.tafsirSourceRef,
+                verseKey: verses.verseKey,
+                textUthmani: verses.textUthmani,
+                translationId: verses.translationId,
+                surahNameLatin: surahs.nameLatin,
+              })
+              .from(verseThemes)
+              .innerJoin(verses, eq(verseThemes.verseId, verses.id))
+              .innerJoin(surahs, eq(verses.surahId, surahs.id)),
+          ]),
+        'GET /api/themes'
+      );
 
       const themesWithVerses = themes.map((t) => ({
         ...t,
@@ -407,8 +479,8 @@ async function startServer() {
 
       res.json({ themes: themesWithVerses });
     } catch (error) {
-      console.error('GET /api/themes error:', error);
-      res.status(500).json({ error: 'Gagal memuat indeks tematik.' });
+      console.error('[API] GET /api/themes error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat indeks tematik.'));
     }
   });
 
@@ -416,11 +488,14 @@ async function startServer() {
   app.get('/api/stories', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const stories = await db.select().from(quranStories).orderBy(asc(quranStories.id));
+      const stories = await withDbRetry(
+        () => db.select().from(quranStories).orderBy(asc(quranStories.id)),
+        'GET /api/stories'
+      );
       res.json({ stories });
     } catch (error) {
-      console.error('GET /api/stories error:', error);
-      res.status(500).json({ error: 'Gagal memuat ensiklopedia kisah Al-Qur\'an.' });
+      console.error('[API] GET /api/stories error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat ensiklopedia kisah Al-Qur\'an.'));
     }
   });
 
@@ -428,35 +503,41 @@ async function startServer() {
   app.get('/api/munasabah', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const edges = await db.select().from(verseRelationships).orderBy(asc(verseRelationships.id));
-      const keys = Array.from(
-        new Set(edges.flatMap((e) => [e.sourceVerseKey, e.targetVerseKey]))
-      );
-      const linkedVerses = await Promise.all(
-        keys.map(async (k) => {
-          const [row] = await db
-            .select({
-              verseKey: verses.verseKey,
-              textUthmani: verses.textUthmani,
-              translationId: verses.translationId,
-              revelationType: verses.revelationType,
-              surahNameLatin: surahs.nameLatin,
-            })
-            .from(verses)
-            .innerJoin(surahs, eq(verses.surahId, surahs.id))
-            .where(eq(verses.verseKey, k))
-            .limit(1);
-          return row;
-        })
-      );
+      const { edges, linkedVerses } = await withDbRetry(async () => {
+        const edgeRows = await db
+          .select()
+          .from(verseRelationships)
+          .orderBy(asc(verseRelationships.id));
+        const keys = Array.from(
+          new Set(edgeRows.flatMap((e) => [e.sourceVerseKey, e.targetVerseKey]))
+        );
+        const verseNodes = await Promise.all(
+          keys.map(async (k) => {
+            const [row] = await db
+              .select({
+                verseKey: verses.verseKey,
+                textUthmani: verses.textUthmani,
+                translationId: verses.translationId,
+                revelationType: verses.revelationType,
+                surahNameLatin: surahs.nameLatin,
+              })
+              .from(verses)
+              .innerJoin(surahs, eq(verses.surahId, surahs.id))
+              .where(eq(verses.verseKey, k))
+              .limit(1);
+            return row;
+          })
+        );
+        return { edges: edgeRows, linkedVerses: verseNodes };
+      }, 'GET /api/munasabah');
 
       res.json({
         edges,
         nodes: linkedVerses.filter(Boolean),
       });
     } catch (error) {
-      console.error('GET /api/munasabah error:', error);
-      res.status(500).json({ error: 'Gagal memuat jaringan munasabah.' });
+      console.error('[API] GET /api/munasabah error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat jaringan munasabah.'));
     }
   });
 
@@ -464,14 +545,18 @@ async function startServer() {
   app.get('/api/references', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const [references, editions] = await Promise.all([
-        db.select().from(quranReferences).orderBy(asc(quranReferences.id)),
-        db.select().from(mushafEditions).orderBy(asc(mushafEditions.id)),
-      ]);
+      const [references, editions] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(quranReferences).orderBy(asc(quranReferences.id)),
+            db.select().from(mushafEditions).orderBy(asc(mushafEditions.id)),
+          ]),
+        'GET /api/references'
+      );
       res.json({ references, editions });
     } catch (error) {
-      console.error('GET /api/references error:', error);
-      res.status(500).json({ error: 'Gagal memuat perpustakaan referensi.' });
+      console.error('[API] GET /api/references error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat perpustakaan referensi.'));
     }
   });
 
@@ -617,29 +702,33 @@ async function startServer() {
   app.get('/api/admin/overview', async (_req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const [submissions, auditLogs, allUsers] = await Promise.all([
-        db.select().from(editorialSubmissions).orderBy(desc(editorialSubmissions.updatedAt)).limit(50),
-        db.select().from(verificationRecords).orderBy(desc(verificationRecords.createdAt)).limit(50),
-        db
-          .select({
-            id: users.id,
-            uid: users.uid,
-            email: users.email,
-            displayName: users.displayName,
-            role: users.role,
-            createdAt: users.createdAt,
-          })
-          .from(users)
-          .orderBy(asc(users.id)),
-      ]);
+      const [submissions, auditLogs, allUsers] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(editorialSubmissions).orderBy(desc(editorialSubmissions.updatedAt)).limit(50),
+            db.select().from(verificationRecords).orderBy(desc(verificationRecords.createdAt)).limit(50),
+            db
+              .select({
+                id: users.id,
+                uid: users.uid,
+                email: users.email,
+                displayName: users.displayName,
+                role: users.role,
+                createdAt: users.createdAt,
+              })
+              .from(users)
+              .orderBy(asc(users.id)),
+          ]),
+        'GET /api/admin/overview'
+      );
       res.json({
         submissions,
         auditLogs,
         users: allUsers,
       });
     } catch (error) {
-      console.error('GET /api/admin/overview error:', error);
-      res.status(500).json({ error: 'Gagal memuat panel kontrol editorial.' });
+      console.error('[API] GET /api/admin/overview error:', error);
+      res.status(500).json(formatApiError(error, 'Gagal memuat panel kontrol editorial.'));
     }
   });
 
@@ -798,6 +887,7 @@ async function startServer() {
 
   // Vite integration / static serving
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -813,6 +903,21 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Al-Qur'an Intelligence server running on http://0.0.0.0:${PORT}`);
+    checkDatabaseHealth()
+      .then((health) => {
+        if (health.connected) {
+          console.log(
+            `[DB] PostgreSQL connected (${health.latencyMs}ms): ${health.surahCount} surah, ${health.verseCount} ayat, ${health.juzCount} juz.`
+          );
+        } else {
+          console.warn(
+            `[DB] Initial PostgreSQL health check warning (${health.errorCode}): ${health.errorMessage}`
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn('[DB] Health check skipped:', err?.message || err);
+      });
   });
 }
 

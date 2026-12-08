@@ -58,15 +58,29 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
   const [selectedStageId, setSelectedStageId] = useState<number>(1);
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/history')
-      .then((r) => r.json())
+    setLoading(true);
+    setHistoryError(null);
+    fetch('/api/history', { cache: 'no-store' })
+      .then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) {
+          throw new Error((body && body.error) || 'Gagal memuat linimasa sejarah wahyu dari PostgreSQL.');
+        }
+        return body;
+      })
       .then((d) => {
         if (!active) return;
         setStages(d.stages || []);
         if (d.stages?.length > 0) setSelectedStageId(d.stages[0].orderIndex);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setHistoryError(err.message || 'Gagal memuat data sejarah wahyu.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -74,7 +88,7 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   if (mode === 'makkiyah') {
     const makkiyahList = surahs.filter((s) => s.revelationType === 'Makkiyah');
@@ -98,33 +112,33 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
 
         {/* Two Comparative Columns */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#EAE4D7] dark:border-[#124538] pb-3">
-              <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+          <div className="bg-[#063D30] dark:bg-[#084C3C] border border-[#C7A56B]/55 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#C7A56B]/30 pb-3">
+              <h2 className="font-display text-2xl font-semibold text-white">
                 Karakteristik Makkiyah ({makkiyahList.length} Surah)
               </h2>
-              <span className="font-arabic-standard text-xl text-[#7A6438] dark:text-[#C7A56B]">المكي</span>
+              <span className="font-arabic-standard text-xl text-[#E5C384]">المكي</span>
             </div>
-            <ul className="space-y-2.5 text-sm text-[#2A3B34] dark:text-[#DCE5E0]">
+            <ul className="space-y-2.5 text-sm text-[#E4EDE9]">
               <li>• Peneguhan akidah tauhid, hari kebangkitan, surga, dan neraka.</li>
-              <li>• Sering diawali seruan universal <em>&ldquo;Ya ayyuhan nas&rdquo;</em> (kecuali beberapa pengecualian seperti Al-Hajj).</li>
+              <li>• Sering diawali seruan universal <em className="text-[#F5DFB3]">&ldquo;Ya ayyuhan nas&rdquo;</em> (kecuali beberapa pengecualian seperti Al-Hajj).</li>
               <li>• Ayat dan surah cenderung pendek, berirama tegas, dan banyak menggunakan sumpah (aqsam).</li>
               <li>• Memuat kisah para nabi terdahulu dan umat yang binasa untuk meneguhkan hati Rasulullah ﷺ.</li>
-              <li>• Setiap surah yang memiliki lafaz <em>&ldquo;Kalla&rdquo;</em> (33 kali dalam 15 surah) adalah Makkiyah.</li>
+              <li>• Setiap surah yang memiliki lafaz <em className="text-[#F5DFB3]">&ldquo;Kalla&rdquo;</em> (33 kali dalam 15 surah) adalah Makkiyah.</li>
               <li>• Setiap surah yang diawali huruf muqaththa&apos;ah adalah Makkiyah, kecuali Al-Baqarah dan Ali &apos;Imran (serta khilaf pada Ar-Ra&apos;d).</li>
             </ul>
           </div>
 
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#EAE4D7] dark:border-[#124538] pb-3">
-              <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+          <div className="bg-[#143658] dark:bg-[#19426B] border border-[#78A6D8]/50 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#78A6D8]/30 pb-3">
+              <h2 className="font-display text-2xl font-semibold text-white">
                 Karakteristik Madaniyah ({madaniyahList.length} Surah)
               </h2>
-              <span className="font-arabic-standard text-xl text-[#7A6438] dark:text-[#C7A56B]">المدني</span>
+              <span className="font-arabic-standard text-xl text-[#F0D39A]">المدني</span>
             </div>
-            <ul className="space-y-2.5 text-sm text-[#2A3B34] dark:text-[#DCE5E0]">
+            <ul className="space-y-2.5 text-sm text-[#DCEAF7]">
               <li>• Penetapan hukum syariat terperinci: ibadah, muamalah, munakahat, waris, hudud, dan tata negara.</li>
-              <li>• Banyak diawali seruan khusus <em>&ldquo;Ya ayyuhalladzina amanu&rdquo;</em> (Wahai orang-orang yang beriman).</li>
+              <li>• Banyak diawali seruan khusus <em className="text-[#F5DFB3]">&ldquo;Ya ayyuhalladzina amanu&rdquo;</em> (Wahai orang-orang yang beriman).</li>
               <li>• Ayat-ayat cenderung panjang dan argumentatif guna membina masyarakat madani.</li>
               <li>• Membongkar sifat golongan munafik (tidak terdapat munafik di fase Makkah kecuali kisah Al-&apos;Ankabut).</li>
               <li>• Mengatur dialog teologis dan hukum bersama Ahlul Kitab (Yahudi &amp; Nasrani) di Madinah.</li>
@@ -134,27 +148,27 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
         </section>
 
         {/* Pengecualian & Perbedaan Pendapat Ulama */}
-        <section className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4">
-          <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+        <section className="bg-[#4B2C20] dark:bg-[#3A2118] border border-[#DFB76E]/50 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+          <h2 className="font-display text-2xl font-semibold text-white">
             Ayat &amp; Surah dengan Pengecualian (Istitsna&apos;) serta Perbedaan Pendapat Ulama
           </h2>
-          <p className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">
+          <p className="text-xs text-[#EEDFD6]">
             Klasifikasi sebuah surah tidak selalu berarti 100% ayat di dalamnya turun pada fase yang sama. Literatur klasik mencatat ayat-ayat pengecualian secara cermat.
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {MAKKIYAH_MADANIYAH_EXCEPTIONS.map((ex) => (
               <div
                 key={ex.surah}
-                className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538] space-y-1.5"
+                className="p-4 rounded-xl bg-[#341D14]/90 border border-[#DFB76E]/30 space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#063D30] dark:text-white">{ex.surah}</span>
-                  <span className="text-[#7A6438] dark:text-[#C7A56B]">{ex.classification}</span>
+                  <span className="font-semibold text-white">{ex.surah}</span>
+                  <span className="text-[#F5DFB3] font-medium">{ex.classification}</span>
                 </div>
-                <p className="text-xs text-[#2A3B34] dark:text-[#DCE5E0] leading-relaxed">
+                <p className="text-xs text-[#EEDFD6] leading-relaxed">
                   {ex.exception}
                 </p>
-                <p className="text-[11px] font-mono-data text-[#6B7A73] dark:text-[#90A49B]">
+                <p className="text-[11px] font-mono-data text-[#DFC4B5]">
                   Sumber: {ex.source}
                 </p>
               </div>
@@ -164,9 +178,9 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
 
         {/* Complete Split Index */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6">
-            <h3 className="font-display text-xl font-semibold text-[#063D30] dark:text-white mb-3">
-              Daftar Surah Makkiyah
+          <div className="bg-[#0F464B] dark:bg-[#0B393E] border border-[#6BC0C5]/45 text-[#F8F5EC] rounded-2xl p-6">
+            <h3 className="font-display text-xl font-semibold text-white mb-3">
+              Daftar Surah Makkiyah ({makkiyahList.length})
             </h3>
             <div className="flex flex-wrap gap-2">
               {makkiyahList.map((s) => (
@@ -174,7 +188,7 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
                   key={s.number}
                   type="button"
                   onClick={() => onNavigate('surah-detail', { surahId: s.number })}
-                  className="px-2.5 py-1 rounded-lg bg-[#F8F5EC] dark:bg-[#022C22] border border-[#D8D0C0] dark:border-[#124538] text-xs hover:border-[#C7A56B] cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#063D30] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#C7A56B]/45 text-xs font-medium transition-colors cursor-pointer"
                 >
                   {s.number}. {s.nameLatin}
                 </button>
@@ -182,9 +196,9 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6">
-            <h3 className="font-display text-xl font-semibold text-[#063D30] dark:text-white mb-3">
-              Daftar Surah Madaniyah
+          <div className="bg-[#252B54] dark:bg-[#1C2142] border border-[#9298DC]/45 text-[#F8F5EC] rounded-2xl p-6">
+            <h3 className="font-display text-xl font-semibold text-white mb-3">
+              Daftar Surah Madaniyah ({madaniyahList.length})
             </h3>
             <div className="flex flex-wrap gap-2">
               {madaniyahList.map((s) => (
@@ -192,7 +206,7 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
                   key={s.number}
                   type="button"
                   onClick={() => onNavigate('surah-detail', { surahId: s.number })}
-                  className="px-2.5 py-1 rounded-lg bg-[#F8F5EC] dark:bg-[#022C22] border border-[#D8D0C0] dark:border-[#124538] text-xs hover:border-[#C7A56B] cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#5A3E1B] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#E0BE7F]/45 text-xs font-medium transition-colors cursor-pointer"
                 >
                   {s.number}. {s.nameLatin}
                 </button>
@@ -263,7 +277,21 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
       </section>
 
       {loading ? (
-        <div className="h-64 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />
+        <div className="py-12 text-center space-y-4" role="status" aria-live="polite">
+          <div className="w-9 h-9 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-[#4A5D55] dark:text-[#B5C4BD]">Memuat linimasa sejarah pewahyuan dari PostgreSQL...</p>
+        </div>
+      ) : historyError ? (
+        <div className="p-8 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4 max-w-lg mx-auto">
+          <p className="text-sm text-red-700 dark:text-red-300">{historyError}</p>
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+          >
+            Coba Muat Ulang
+          </button>
+        </div>
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Interactive Chronology Rail */}

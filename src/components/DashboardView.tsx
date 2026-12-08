@@ -160,16 +160,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
     <div className="space-y-12">
       {/* Hero Section: Two-Column Museum Editorial Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        <div className="lg:col-span-7 flex flex-col justify-between bg-[#063D30] text-[#F8F5EC] rounded-2xl p-8 lg:p-10 border border-[#C7A56B]/30 relative overflow-hidden">
-          <div className="space-y-5 relative z-10">
-            <div className="flex items-center gap-3 text-xs tracking-widest uppercase text-[#C7A56B]">
-              <RubElHizbMark className="w-5 h-5 text-[#C7A56B]" />
-              <span>Islamic Knowledge × Digital Research Library</span>
+        <div className="lg:col-span-7 min-w-0 flex flex-col justify-between bg-[#063D30] text-[#F8F5EC] rounded-2xl p-8 lg:p-10 border border-[#C7A56B]/30 relative overflow-hidden">
+          <div className="space-y-5 relative z-10 min-w-0">
+            <div className="flex items-center gap-3 text-xs tracking-widest uppercase text-[#C7A56B] min-w-0">
+              <RubElHizbMark className="w-5 h-5 text-[#C7A56B] shrink-0" />
+              <div className="dashboard-marquee-container dashboard-marquee-mask overflow-hidden flex-1 min-w-0">
+                <div className="dashboard-marquee-track dashboard-marquee-track-slow whitespace-nowrap">
+                  <span className="inline-flex items-center gap-5 pr-5">
+                    <span>Islamic Knowledge × Digital Research Library</span>
+                    <span aria-hidden="true" className="text-[10px] text-[#E5C384]">✦</span>
+                    <span>Mushaf Utsmani Tanzil 1.1</span>
+                    <span aria-hidden="true" className="text-[10px] text-[#E5C384]">✦</span>
+                    <span>Enam Kitab Tafsir Mu&apos;tabar</span>
+                    <span aria-hidden="true" className="text-[10px] text-[#E5C384]">✦</span>
+                  </span>
+                  <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-5 pr-5">
+                    <span>Islamic Knowledge × Digital Research Library</span>
+                    <span className="text-[10px] text-[#E5C384]">✦</span>
+                    <span>Mushaf Utsmani Tanzil 1.1</span>
+                    <span className="text-[10px] text-[#E5C384]">✦</span>
+                    <span>Enam Kitab Tafsir Mu&apos;tabar</span>
+                    <span className="text-[10px] text-[#E5C384]">✦</span>
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <h1 className="font-display text-4xl lg:text-5xl font-semibold leading-[1.12] tracking-tight text-white max-w-2xl [text-wrap:balance]">
-              Explore Every Verse. Understand Every Revelation.
-            </h1>
+            <div className="dashboard-marquee-container dashboard-marquee-mask overflow-hidden min-w-0 py-1">
+              <h1 className="dashboard-marquee-track font-display text-4xl lg:text-5xl font-semibold leading-[1.16] tracking-tight text-white whitespace-nowrap">
+                <span className="inline-flex items-center gap-8 pr-8">
+                  <span>Explore Every Verse. Understand Every Revelation.</span>
+                  <span aria-hidden="true" className="text-2xl text-[#C7A56B]">✦</span>
+                </span>
+                <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-8 pr-8">
+                  <span>Explore Every Verse. Understand Every Revelation.</span>
+                  <span className="text-2xl text-[#C7A56B]">✦</span>
+                </span>
+              </h1>
+            </div>
 
             <p className="text-sm lg:text-base text-[#E4DFD3] leading-relaxed max-w-xl">
               Perpustakaan riset digital Al-Qur&apos;an yang menyatukan mushaf terverifikasi, bedah
@@ -224,26 +252,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
           </div>
         </div>
 
-        <div className="lg:col-span-5 panel-image-frame relative rounded-2xl overflow-hidden border border-[#C7A56B]/30 bg-[#022C22] min-h-[280px]">
+        <div className="lg:col-span-5 min-w-0 panel-image-frame relative rounded-2xl overflow-hidden border border-[#C7A56B]/30 bg-[#022C22] min-h-[280px]">
           <img
             src="/src/assets/images/hero_quran_manuscript_1796714798363.jpg"
             alt="Manuskrip iluminasi Al-Qur'an klasik dengan ornamen emas antik di meja perpustakaan"
             referrerPolicy="no-referrer"
             className="w-full h-full lg:h-full object-cover panel-image-glide"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#022C22]/90 via-[#022C22]/25 to-transparent flex flex-col justify-end p-6">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#022C22]/90 via-[#022C22]/25 to-transparent flex flex-col justify-end p-6 min-w-0">
             <p className="text-xs tracking-widest uppercase text-[#C7A56B]">
               Kurasi Mushaf &amp; Manuskrip
             </p>
-            <p className="font-display text-2xl text-white mt-1">
-              6.236 Ayat Terverifikasi · 6 Kitab Tafsir Induk
-            </p>
-            <p className="text-xs text-[#DFD8CA] mt-1">
-              Dataset Rasm Utsmani Tanzil 1.1 · LPMQ Kemenag RI · API Quran.com v4
-            </p>
+            <div className="dashboard-marquee-container dashboard-marquee-mask overflow-hidden min-w-0 mt-1">
+              <p className="dashboard-marquee-track dashboard-marquee-track-slow font-display text-2xl text-white whitespace-nowrap">
+                <span className="inline-flex items-center gap-6 pr-6">
+                  <span>6.236 Ayat Terverifikasi · 6 Kitab Tafsir Induk</span>
+                  <span aria-hidden="true" className="text-sm text-[#C7A56B]">✦</span>
+                </span>
+                <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-6 pr-6">
+                  <span>6.236 Ayat Terverifikasi · 6 Kitab Tafsir Induk</span>
+                  <span className="text-sm text-[#C7A56B]">✦</span>
+                </span>
+              </p>
+            </div>
+            <div className="dashboard-marquee-container dashboard-marquee-mask overflow-hidden min-w-0 mt-1">
+              <p className="dashboard-marquee-track dashboard-marquee-track-grand dashboard-marquee-track-reverse text-xs text-[#DFD8CA] whitespace-nowrap">
+                <span className="inline-flex items-center gap-5 pr-5">
+                  <span>Dataset Rasm Utsmani Tanzil 1.1 · LPMQ Kemenag RI · API Quran.com v4</span>
+                  <span aria-hidden="true" className="text-[10px] text-[#C7A56B]">✦</span>
+                </span>
+                <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-5 pr-5">
+                  <span>Dataset Rasm Utsmani Tanzil 1.1 · LPMQ Kemenag RI · API Quran.com v4</span>
+                  <span className="text-[10px] text-[#C7A56B]">✦</span>
+                </span>
+              </p>
+            </div>
           </div>
         </div>
       </section>
+
+      {/* Slow Editorial Corpus Ticker Strip */}
+      <div
+        aria-label="Sorotan Korpus Al-Qur'an"
+        className="dashboard-marquee-container bg-gradient-to-r from-[#063D30] via-[#143658] to-[#063D30] border border-[#C7A56B]/45 rounded-xl py-3 px-4 overflow-hidden"
+      >
+        <div className="dashboard-marquee-mask overflow-hidden">
+          <div className="dashboard-marquee-track dashboard-marquee-track-grand whitespace-nowrap text-xs sm:text-sm tracking-wide text-[#F5DFB3]">
+            <span className="inline-flex items-center gap-6 pr-6">
+              <span className="font-display text-base font-semibold text-white">
+                {stats.totalSurahs} Surah &amp; {stats.totalVerses.toLocaleString('id-ID')} Ayat Terverifikasi
+              </span>
+              <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.totalJuz} Juz · {stats.totalHizb} Hizb · {stats.totalRubu} Rubu&apos;
+              </span>
+              <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.makkiyahSurahCount} Surah Makkiyah &amp; {stats.madaniyahSurahCount} Surah Madaniyah
+              </span>
+              <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.totalWords.toLocaleString('id-ID')} Token Kata Imla&apos;i · {stats.totalLetters.toLocaleString('id-ID')} Huruf Dasar
+              </span>
+              <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+              <span className="font-display italic text-[#E5DEC9]">
+                Tafsir Ibnu Katsir · Ath-Thabari · Al-Qurthubi · Jalalayn · As-Sa&apos;di · Kemenag RI
+              </span>
+              <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+            </span>
+            <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-6 pr-6">
+              <span className="font-display text-base font-semibold text-white">
+                {stats.totalSurahs} Surah &amp; {stats.totalVerses.toLocaleString('id-ID')} Ayat Terverifikasi
+              </span>
+              <span className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.totalJuz} Juz · {stats.totalHizb} Hizb · {stats.totalRubu} Rubu&apos;
+              </span>
+              <span className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.makkiyahSurahCount} Surah Makkiyah &amp; {stats.madaniyahSurahCount} Surah Madaniyah
+              </span>
+              <span className="text-[#C7A56B]">✦</span>
+              <span>
+                {stats.totalWords.toLocaleString('id-ID')} Token Kata Imla&apos;i · {stats.totalLetters.toLocaleString('id-ID')} Huruf Dasar
+              </span>
+              <span className="text-[#C7A56B]">✦</span>
+              <span className="font-display italic text-[#E5DEC9]">
+                Tafsir Ibnu Katsir · Ath-Thabari · Al-Qurthubi · Jalalayn · As-Sa&apos;di · Kemenag RI
+              </span>
+              <span className="text-[#C7A56B]">✦</span>
+            </span>
+          </div>
+        </div>
+      </div>
 
       {/* Full-Width Clickable Statistics Strip (BAGIAN 2) */}
       <section aria-label="Statistik Struktural Al-Qur'an">
@@ -363,25 +464,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
         </div>
 
         {/* Grafik Jumlah Ayat per Surah & Komposisi Makkiyah/Madaniyah */}
-        <div className="lg:col-span-6 bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 flex flex-col justify-between">
+        <div className="lg:col-span-6 bg-[#1C2747] dark:bg-[#131C36] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
-                <h3 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+                <h3 className="font-display text-2xl font-semibold text-white">
                   Grafik Panjang Surah (Jumlah Ayat)
                 </h3>
-                <p className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">
+                <p className="text-xs text-[#CBD5EE]">
                   Perbandingan 114 surah berdasarkan urutan mushaf atau urutan turunnya wahyu.
                 </p>
               </div>
-              <div className="flex items-center gap-1 p-1 bg-[#F2EDE1] dark:bg-[#022C22] rounded-lg">
+              <div className="flex items-center gap-1 p-1 bg-[#0F172E] border border-[#C7A56B]/30 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setChartSort('mushaf')}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     chartSort === 'mushaf'
-                      ? 'bg-white dark:bg-[#063D30] text-[#063D30] dark:text-white shadow-sm'
-                      : 'text-[#5A6B63] dark:text-[#A9BBB3]'
+                      ? 'bg-[#C7A56B] text-[#022C22] font-semibold shadow-sm'
+                      : 'text-[#D3DCF2] hover:text-white'
                   }`}
                 >
                   Urutan Mushaf
@@ -391,8 +492,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
                   onClick={() => setChartSort('revelation')}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     chartSort === 'revelation'
-                      ? 'bg-white dark:bg-[#063D30] text-[#063D30] dark:text-white shadow-sm'
-                      : 'text-[#5A6B63] dark:text-[#A9BBB3]'
+                      ? 'bg-[#C7A56B] text-[#022C22] font-semibold shadow-sm'
+                      : 'text-[#D3DCF2] hover:text-white'
                   }`}
                 >
                   Urutan Wahyu
@@ -400,7 +501,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
               </div>
             </div>
 
-            <div className="h-44 flex items-end gap-[2px] pt-4 pb-2 border-b border-[#EAE4D7] dark:border-[#124538]">
+            <div className="h-44 flex items-end gap-[2px] pt-4 pb-2 px-2.5 rounded-xl bg-[#0F172E]/85 border border-[#C7A56B]/20">
               {sortedChartSurahs.map((s) => {
                 const heightPct = Math.max((s.verseCount / maxVerseInSurah) * 100, 3);
                 const isMadaniyah = s.revelationType === 'Madaniyah';
@@ -414,44 +515,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ overview, onNaviga
                   >
                     <span
                       style={{ height: `${heightPct}%` }}
-                      className={`w-full rounded-t-sm transition-opacity group-hover:opacity-100 ${
-                        isMadaniyah ? 'bg-[#C7A56B] opacity-85' : 'bg-[#063D30] dark:bg-[#2B8A6E] opacity-85'
+                      className={`w-full rounded-t-sm transition-all opacity-90 group-hover:opacity-100 ${
+                        isMadaniyah
+                          ? 'bg-gradient-to-t from-[#C7A56B] to-[#F3D18E]'
+                          : 'bg-gradient-to-t from-[#249E78] to-[#5AE2BA]'
                       }`}
                     />
                   </button>
                 );
               })}
             </div>
-            <div className="flex justify-between text-[11px] font-mono-data text-[#6B7A73] dark:text-[#90A49B] mt-2">
+            <div className="flex justify-between text-[11px] font-mono-data text-[#CBD5EE] mt-2">
               <span>{chartSort === 'mushaf' ? 'Surah 1 (Al-Fatihah)' : 'Wahyu #1 (Al-\'Alaq)'}</span>
-              <span>Puncak: Al-Baqarah (286 ayat)</span>
+              <span className="text-[#F5DFB3]">Puncak: Al-Baqarah (286 ayat)</span>
               <span>{chartSort === 'mushaf' ? 'Surah 114 (An-Nas)' : 'Wahyu #114 (An-Nashr)'}</span>
             </div>
           </div>
 
           {/* Makkiyah vs Madaniyah Ratio Bar */}
-          <div className="mt-6 pt-5 border-t border-[#EAE4D7] dark:border-[#124538]">
+          <div className="mt-6 pt-5 border-t border-[#C7A56B]/25">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="font-medium text-[#063D30] dark:text-[#E4DFD3]">
+              <span className="font-medium text-[#F5DFB3]">
                 Komposisi Surah Makkiyah vs Madaniyah
               </span>
-              <span className="font-mono-data text-[#5A6B63] dark:text-[#A9BBB3]">
+              <span className="font-mono-data text-[#E2E8F8]">
                 {makkiyahPct}% Makkiyah · {madaniyahPct}% Madaniyah
               </span>
             </div>
-            <div className="h-3 w-full rounded-full overflow-hidden flex bg-[#EAE4D7] dark:bg-[#022C22]">
+            <div className="h-3 w-full rounded-full overflow-hidden flex bg-[#0F172E]">
               <div
                 style={{ width: `${makkiyahPct}%` }}
-                className="bg-[#063D30] dark:bg-[#2B8A6E] h-full"
+                className="bg-gradient-to-r from-[#249E78] to-[#5AE2BA] h-full"
                 title={`Makkiyah: ${stats.makkiyahSurahCount} surah (${stats.makkiyahVerseCount} ayat)`}
               />
               <div
                 style={{ width: `${madaniyahPct}%` }}
-                className="bg-[#C7A56B] h-full"
+                className="bg-gradient-to-r from-[#C7A56B] to-[#F3D18E] h-full"
                 title={`Madaniyah: ${stats.madaniyahSurahCount} surah (${stats.madaniyahVerseCount} ayat)`}
               />
             </div>
-            <div className="flex justify-between text-xs text-[#6B7A73] dark:text-[#90A49B] mt-2">
+            <div className="flex justify-between text-xs text-[#CBD5EE] mt-2">
               <span>{stats.makkiyahSurahCount} Surah · {stats.makkiyahVerseCount.toLocaleString('id-ID')} Ayat</span>
               <span>{stats.madaniyahSurahCount} Surah · {stats.madaniyahVerseCount.toLocaleString('id-ID')} Ayat</span>
             </div>

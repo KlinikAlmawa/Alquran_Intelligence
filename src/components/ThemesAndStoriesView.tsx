@@ -42,6 +42,45 @@ interface ThemesAndStoriesProps {
   onNavigate: (tab: WorkspaceTab, payload?: { surahId?: number; verseKey?: string }) => void;
 }
 
+const ARCHIVAL_JEWEL_THEMES = [
+  {
+    surface: 'bg-[#063D30] dark:bg-[#084C3C] border-[#C7A56B]/45 hover:border-[#E5C384]',
+    sub: 'text-[#CFE0D9]',
+    arabic: 'text-[#E5C384]',
+    divider: 'border-[#C7A56B]/30',
+  },
+  {
+    surface: 'bg-[#143658] dark:bg-[#19426B] border-[#78A6D8]/45 hover:border-[#A4C7EE]',
+    sub: 'text-[#CCE0F5]',
+    arabic: 'text-[#F0D39A]',
+    divider: 'border-[#78A6D8]/30',
+  },
+  {
+    surface: 'bg-[#5A3E1B] dark:bg-[#6B4A21] border-[#E0BE7F]/45 hover:border-[#F2D59B]',
+    sub: 'text-[#EFE1C6]',
+    arabic: 'text-[#F5DFB3]',
+    divider: 'border-[#E0BE7F]/30',
+  },
+  {
+    surface: 'bg-[#0F464B] dark:bg-[#14585E] border-[#6BC0C5]/45 hover:border-[#94DCE0]',
+    sub: 'text-[#C8EBED]',
+    arabic: 'text-[#E5C384]',
+    divider: 'border-[#6BC0C5]/30',
+  },
+  {
+    surface: 'bg-[#54212D] dark:bg-[#662837] border-[#D68E9E]/45 hover:border-[#ECB2BF]',
+    sub: 'text-[#F2D9DF]',
+    arabic: 'text-[#F3CFA0]',
+    divider: 'border-[#D68E9E]/30',
+  },
+  {
+    surface: 'bg-[#252B54] dark:bg-[#2F3769] border-[#9298DC]/45 hover:border-[#B5BAF0]',
+    sub: 'text-[#D6DAFA]',
+    arabic: 'text-[#E5C384]',
+    divider: 'border-[#9298DC]/30',
+  },
+];
+
 export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, onNavigate }) => {
   const [themes, setThemes] = useState<ThemeItem[]>([]);
   const [selectedThemeSlug, setSelectedThemeSlug] = useState<string>('tauhid');
@@ -53,18 +92,33 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
   const [storyQuery, setStoryQuery] = useState('');
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(null);
     Promise.all([
-      fetch('/api/themes').then((r) => r.json()),
-      fetch('/api/stories').then((r) => r.json()),
+      fetch('/api/themes', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal memuat indeks tematik dari PostgreSQL.');
+        return body;
+      }),
+      fetch('/api/stories', { cache: 'no-store' }).then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && body.error) || 'Gagal memuat kisah Al-Qur\'an dari PostgreSQL.');
+        return body;
+      }),
     ])
       .then(([tData, sData]) => {
         if (!active) return;
         setThemes(tData.themes || []);
         setStories(sData.stories || []);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err.message || 'Gagal memuat data tema dan kisah.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -72,10 +126,30 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   if (loading) {
-    return <div className="h-80 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />;
+    return (
+      <div className="py-12 text-center space-y-4" role="status" aria-live="polite">
+        <div className="w-9 h-9 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
+        <p className="text-xs text-[#4A5D55] dark:text-[#B5C4BD]">Memuat indeks tematik dan kisah Al-Qur&apos;an dari PostgreSQL...</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="p-8 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4 max-w-lg mx-auto">
+        <p className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => setReloadTick((t) => t + 1)}
+          className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+        >
+          Coba Muat Ulang
+        </button>
+      </div>
+    );
   }
 
   // BAGIAN 8: INDEKS TEMATIK AL-QUR'AN
@@ -115,9 +189,11 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
               />
             </div>
 
-            <div className="space-y-1.5 max-h-[600px] overflow-y-auto pr-1">
-              {filteredThemes.map((t) => {
+            <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
+              {filteredThemes.map((t, idx) => {
                 const isActive = activeTheme?.slug === t.slug;
+                const theme = ARCHIVAL_JEWEL_THEMES[idx % ARCHIVAL_JEWEL_THEMES.length];
+
                 return (
                   <button
                     key={t.id}
@@ -125,18 +201,22 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
                     onClick={() => setSelectedThemeSlug(t.slug)}
                     className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                       isActive
-                        ? 'bg-[#063D30] text-white border-[#C7A56B]'
-                        : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538] hover:border-[#C7A56B]'
+                        ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
+                        : `${theme.surface} text-white`
                     }`}
                   >
                     <div>
                       <div className="text-sm font-semibold">{t.nameId}</div>
-                      <div className={`text-[11px] ${isActive ? 'text-[#DFD8CA]' : 'text-[#6B7A73] dark:text-[#9CB0A7]'}`}>
+                      <div className={`text-[11px] ${isActive ? 'text-[#143D32]' : theme.sub}`}>
                         {t.categoryGroup} · {t.verses.length} ayat terkurasi
                       </div>
                     </div>
                     {t.nameAr && (
-                      <span className={`font-arabic-standard text-lg ${isActive ? 'text-[#C7A56B]' : 'text-[#063D30] dark:text-[#C7A56B]'}`}>
+                      <span
+                        className={`font-arabic-standard text-lg shrink-0 ${
+                          isActive ? 'text-[#022C22]' : theme.arabic
+                        }`}
+                      >
                         {t.nameAr}
                       </span>
                     )}
@@ -148,57 +228,60 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
 
           {activeTheme && (
             <div className="lg:col-span-8 space-y-5">
-              <div className="bg-[#063D30] text-[#F8F5EC] rounded-2xl p-6 border border-[#C7A56B]/30 space-y-2">
+              <div className="bg-[#063D30] dark:bg-[#042E24] text-[#F8F5EC] rounded-2xl p-6 border border-[#C7A56B]/50 space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs uppercase tracking-widest text-[#C7A56B]">
+                  <span className="text-xs uppercase tracking-widest text-[#E5C384]">
                     {activeTheme.categoryGroup}
                   </span>
                   {activeTheme.nameAr && (
-                    <span className="font-arabic-standard text-2xl text-[#C7A56B]">
+                    <span className="font-arabic-standard text-2xl text-[#E5C384]">
                       {activeTheme.nameAr}
                     </span>
                   )}
                 </div>
                 <h2 className="font-display text-3xl font-semibold text-white">{activeTheme.nameId}</h2>
-                <p className="text-sm text-[#DFD8CA]">{activeTheme.description}</p>
-                <p className="text-xs text-[#B8C7C1] pt-1">
+                <p className="text-sm text-[#E4EDE9]">{activeTheme.description}</p>
+                <p className="text-xs text-[#CFE0D9] pt-1">
                   Dasar Klasifikasi: {activeTheme.scholarlyBasis}
                 </p>
               </div>
 
               <div className="space-y-4">
-                {activeTheme.verses.map((v) => (
-                  <article
-                    key={v.verseKey}
-                    className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-3 border-b border-[#EAE4D7] dark:border-[#124538] pb-2">
-                      <span className="font-mono-data text-xs font-semibold text-[#063D30] dark:text-[#C7A56B]">
-                        QS. {v.surahNameLatin} ({v.verseKey})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('verse', { verseKey: v.verseKey })}
-                        className="px-3 py-1 rounded-lg bg-[#063D30] text-white text-xs font-medium cursor-pointer"
-                      >
-                        Bedah Ayat →
-                      </button>
-                    </div>
-                    <p className="font-arabic-uthmani text-2xl text-right text-[#14241E] dark:text-white">
-                      {v.textUthmani}
-                    </p>
-                    <p className="text-sm text-[#23322C] dark:text-[#DCE5E0]">{v.translationId}</p>
-                    <div className="p-3 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] text-xs space-y-1">
-                      <div>
-                        <strong className="text-[#063D30] dark:text-[#C7A56B]">Relevansi Tafsir: </strong>
-                        {v.relevanceJustification}
+                {activeTheme.verses.map((v, idx) => {
+                  const verseTheme = ARCHIVAL_JEWEL_THEMES[(idx + 1) % ARCHIVAL_JEWEL_THEMES.length];
+                  return (
+                    <article
+                      key={v.verseKey}
+                      className={`${verseTheme.surface} text-[#F8F5EC] border rounded-2xl p-6 space-y-3`}
+                    >
+                      <div className={`flex items-center justify-between gap-3 border-b pb-2 ${verseTheme.divider}`}>
+                        <span className="font-mono-data text-xs font-semibold text-[#F5DFB3]">
+                          QS. {v.surahNameLatin} ({v.verseKey})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('verse', { verseKey: v.verseKey })}
+                          className="px-3 py-1 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          Bedah Ayat →
+                        </button>
                       </div>
-                      <div className="font-mono-data text-[11px] text-[#6B7A73] dark:text-[#9CB0A7]">
-                        Sumber: {v.tafsirSourceRef}
+                      <p className="font-arabic-uthmani text-2xl text-right text-white">
+                        {v.textUthmani}
+                      </p>
+                      <p className={`text-sm ${verseTheme.sub}`}>{v.translationId}</p>
+                      <div className="p-3.5 rounded-xl bg-black/25 border border-white/15 text-xs space-y-1">
+                        <div className="text-[#F8F5EC]">
+                          <strong className="text-[#F5DFB3]">Relevansi Tafsir: </strong>
+                          {v.relevanceJustification}
+                        </div>
+                        <div className={`font-mono-data text-[11px] ${verseTheme.sub}`}>
+                          Sumber: {v.tafsirSourceRef}
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -245,16 +328,16 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
             className="w-full pl-9 pr-3 py-2 rounded-lg bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-xs"
           />
         </div>
-        <div className="flex items-center gap-1 p-1 bg-[#EAE4D7] dark:bg-[#042820] rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-[#063D30] dark:bg-[#042820] border border-[#C7A56B]/35 rounded-lg">
           {(['all', 'Kisah Nabi & Rasul', 'Kisah Tokoh & Umat'] as const).map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setStoryFilter(cat)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 storyFilter === cat
-                  ? 'bg-white dark:bg-[#063D30] text-[#063D30] dark:text-white shadow-sm'
-                  : 'text-[#5A6B63] dark:text-[#A9BBB3]'
+                  ? 'bg-[#C7A56B] text-[#022C22] font-semibold shadow-sm'
+                  : 'text-[#DFD8CA] hover:text-white'
               }`}
             >
               {cat === 'all' ? `Semua (${stories.length})` : cat}
@@ -264,9 +347,43 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-4 space-y-1.5 max-h-[680px] overflow-y-auto pr-1">
-          {filteredStories.map((st) => {
+        <div className="lg:col-span-4 space-y-2 max-h-[680px] overflow-y-auto pr-1">
+          {filteredStories.map((st, idx) => {
             const active = activeStory?.slug === st.slug;
+            const storyThemes = [
+              {
+                surface: 'bg-[#063D30] dark:bg-[#084C3C] border-[#C7A56B]/45 hover:border-[#E5C384]',
+                sub: 'text-[#CFE0D9]',
+                arabic: 'text-[#E5C384]',
+              },
+              {
+                surface: 'bg-[#143658] dark:bg-[#19426B] border-[#78A6D8]/45 hover:border-[#A4C7EE]',
+                sub: 'text-[#CCE0F5]',
+                arabic: 'text-[#F0D39A]',
+              },
+              {
+                surface: 'bg-[#5A3E1B] dark:bg-[#6B4A21] border-[#E0BE7F]/45 hover:border-[#F2D59B]',
+                sub: 'text-[#EFE1C6]',
+                arabic: 'text-[#F5DFB3]',
+              },
+              {
+                surface: 'bg-[#0F464B] dark:bg-[#14585E] border-[#6BC0C5]/45 hover:border-[#94DCE0]',
+                sub: 'text-[#C8EBED]',
+                arabic: 'text-[#E5C384]',
+              },
+              {
+                surface: 'bg-[#54212D] dark:bg-[#662837] border-[#D68E9E]/45 hover:border-[#ECB2BF]',
+                sub: 'text-[#F2D9DF]',
+                arabic: 'text-[#F3CFA0]',
+              },
+              {
+                surface: 'bg-[#252B54] dark:bg-[#2F3769] border-[#9298DC]/45 hover:border-[#B5BAF0]',
+                sub: 'text-[#D6DAFA]',
+                arabic: 'text-[#E5C384]',
+              },
+            ];
+            const theme = storyThemes[idx % storyThemes.length];
+
             return (
               <button
                 key={st.id}
@@ -274,18 +391,22 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
                 onClick={() => setSelectedStorySlug(st.slug)}
                 className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                   active
-                    ? 'bg-[#063D30] text-white border-[#C7A56B]'
-                    : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538] hover:border-[#C7A56B]'
+                    ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
+                    : `${theme.surface} text-white`
                 }`}
               >
                 <div>
                   <div className="text-sm font-semibold">{st.title}</div>
-                  <div className={`text-[11px] ${active ? 'text-[#DFD8CA]' : 'text-[#6B7A73] dark:text-[#9CB0A7]'}`}>
+                  <div className={`text-[11px] ${active ? 'text-[#143D32]' : theme.sub}`}>
                     {st.category} · {st.relatedVerses.length} ayat kunci
                   </div>
                 </div>
                 {st.arabicName && (
-                  <span className={`font-arabic-standard text-base ${active ? 'text-[#C7A56B]' : 'text-[#063D30] dark:text-[#C7A56B]'}`}>
+                  <span
+                    className={`font-arabic-standard text-base shrink-0 ${
+                      active ? 'text-[#022C22]' : theme.arabic
+                    }`}
+                  >
                     {st.arabicName}
                   </span>
                 )}
@@ -295,32 +416,32 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
         </div>
 
         {activeStory && (
-          <article className="lg:col-span-8 bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 lg:p-8 space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAE4D7] dark:border-[#124538] pb-4">
+          <article className="lg:col-span-8 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#C7A56B]/30 pb-4">
               <div>
-                <span className="text-xs font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <span className="text-xs font-semibold text-[#E5C384]">
                   {activeStory.category}
                 </span>
-                <h2 className="font-display text-3xl font-semibold text-[#063D30] dark:text-white mt-0.5">
+                <h2 className="font-display text-3xl font-semibold text-white mt-0.5">
                   {activeStory.title}
                 </h2>
               </div>
               {activeStory.arabicName && (
-                <span className="font-arabic-standard text-2xl text-[#063D30] dark:text-[#C7A56B]">
+                <span className="font-arabic-standard text-2xl text-[#E5C384]">
                   {activeStory.arabicName}
                 </span>
               )}
             </div>
 
-            <div className="space-y-4 text-sm text-[#1E2E28] dark:text-[#E4DFD3] leading-relaxed">
+            <div className="space-y-4 text-sm text-[#E4EDE9] leading-relaxed">
               <div>
-                <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <h3 className="text-xs uppercase tracking-wider font-semibold text-[#F5DFB3]">
                   Kronologi Kisah dalam Al-Qur&apos;an
                 </h3>
                 <p className="mt-1">{activeStory.chronology}</p>
               </div>
               <div>
-                <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <h3 className="text-xs uppercase tracking-wider font-semibold text-[#F5DFB3]">
                   Ringkasan Tafsir Mu&apos;tabar
                 </h3>
                 <p className="mt-1">{activeStory.tafsirSummary}</p>
@@ -328,16 +449,16 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538]">
-                <span className="font-semibold text-[#7A6438] dark:text-[#C7A56B]">Tokoh Terlibat</span>
+              <div className="p-4 rounded-xl bg-[#143658]/90 border border-[#78A6D8]/40 text-[#DCEAF7]">
+                <span className="font-semibold text-[#F5DFB3]">Tokoh Terlibat</span>
                 <ul className="mt-1.5 space-y-1">
                   {activeStory.figures.map((f) => (
                     <li key={f}>• {f}</li>
                   ))}
                 </ul>
               </div>
-              <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538]">
-                <span className="font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+              <div className="p-4 rounded-xl bg-[#5A3E1B]/90 border border-[#E0BE7F]/40 text-[#EFE1C6]">
+                <span className="font-semibold text-[#F5DFB3]">
                   Lokasi Geografis (Sesuai Sumber Primer)
                 </span>
                 <p className="mt-1.5 leading-relaxed">{activeStory.confirmedLocation}</p>
@@ -345,16 +466,16 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-[#EAE4D7] dark:border-[#124538]">
-                <span className="font-semibold text-[#063D30] dark:text-[#C7A56B]">Hikmah Utama</span>
+              <div className="p-4 rounded-xl bg-[#0F464B]/90 border border-[#6BC0C5]/40 text-[#D4F0F2]">
+                <span className="font-semibold text-[#F5DFB3]">Hikmah Utama</span>
                 <ul className="mt-1.5 space-y-1">
                   {activeStory.hikmah.map((h) => (
                     <li key={h}>• {h}</li>
                   ))}
                 </ul>
               </div>
-              <div className="p-4 rounded-xl border border-[#EAE4D7] dark:border-[#124538]">
-                <span className="font-semibold text-[#063D30] dark:text-[#C7A56B]">Pelajaran Praktis</span>
+              <div className="p-4 rounded-xl bg-[#252B54]/90 border border-[#9298DC]/40 text-[#E0E3FA]">
+                <span className="font-semibold text-[#F5DFB3]">Pelajaran Praktis</span>
                 <ul className="mt-1.5 space-y-1">
                   {activeStory.lessons.map((l) => (
                     <li key={l}>• {l}</li>
@@ -364,16 +485,16 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
             </div>
 
             {activeStory.scholarlyDifferences && (
-              <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] text-xs space-y-1">
-                <strong className="text-[#7A6438] dark:text-[#C7A56B]">
+              <div className="p-4 rounded-xl bg-[#54212D]/90 border border-[#D68E9E]/40 text-xs space-y-1">
+                <strong className="text-[#F5DFB3]">
                   Catatan Perbedaan Pendapat Ulama:
                 </strong>
-                <p className="text-[#2A3B34] dark:text-[#DCE5E0]">{activeStory.scholarlyDifferences}</p>
+                <p className="text-[#F4E1E5]">{activeStory.scholarlyDifferences}</p>
               </div>
             )}
 
-            <div className="pt-4 border-t border-[#EAE4D7] dark:border-[#124538] space-y-2">
-              <span className="text-xs font-semibold text-[#063D30] dark:text-white">
+            <div className="pt-4 border-t border-[#C7A56B]/30 space-y-2">
+              <span className="text-xs font-semibold text-[#F5DFB3]">
                 Ayat Kunci Terkait (Klik untuk Bedah Ayat):
               </span>
               <div className="flex flex-wrap gap-2">
@@ -382,13 +503,13 @@ export const ThemesAndStoriesView: React.FC<ThemesAndStoriesProps> = ({ mode, on
                     key={vk}
                     type="button"
                     onClick={() => onNavigate('verse', { verseKey: vk })}
-                    className="px-3 py-1.5 rounded-lg bg-[#063D30] text-white text-xs font-mono-data hover:bg-[#0A5745] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-mono-data font-semibold hover:bg-[#DFB76E] transition-colors cursor-pointer"
                   >
                     QS. {vk} →
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] font-mono-data text-[#6B7A73] dark:text-[#9CB0A7] pt-1">
+              <p className="text-[11px] font-mono-data text-[#CFE0D9] pt-1">
                 Referensi: {activeStory.references.join(' · ')}
               </p>
             </div>

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Pause, Play, Printer, Volume2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Pause, Play, Printer, RefreshCw, Volume2 } from 'lucide-react';
 import { SurahSummary, VerseRecord, WorkspaceTab } from '../types/quran';
 import { useAuth } from '../context/AuthContext';
 import { AyahRosette } from './IslamicOrnament';
@@ -20,14 +20,17 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
+  const loadSurah = useCallback(() => {
     let active = true;
     setLoading(true);
     setError(null);
-    fetch(`/api/surahs/${surahId}`)
+    fetch(`/api/surahs/${surahId}`, { cache: 'no-store' })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Gagal memuat detail surah.');
-        return res.json();
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error((body && body.error) || 'Gagal memuat detail surah dari PostgreSQL.');
+        }
+        return body;
       })
       .then((data) => {
         if (!active) return;
@@ -41,14 +44,20 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
+    };
+  }, [surahId]);
+
+  useEffect(() => {
+    const cancel = loadSurah();
+    return () => {
+      cancel();
       if (audioEl) {
         audioEl.pause();
       }
     };
-  }, [surahId]);
+  }, [loadSurah]);
 
   const handlePlayAyah = (verse: VerseRecord) => {
     if (!verse.audioUrl) return;
@@ -68,25 +77,41 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
 
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-44 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820]" />
-        <div className="h-24 rounded-xl bg-[#EAE4D7] dark:bg-[#042820]" />
-        <div className="h-64 rounded-xl bg-[#EAE4D7] dark:bg-[#042820]" />
+      <div className="py-12 space-y-6" role="status" aria-live="polite">
+        <div className="flex items-center justify-center gap-3 text-sm text-[#063D30] dark:text-[#C7A56B]">
+          <div className="w-5 h-5 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin" />
+          <span>Memuat teks ayat dan tafsir ringkas surah dari PostgreSQL...</span>
+        </div>
+        <div className="space-y-4 animate-pulse">
+          <div className="h-44 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820]" />
+          <div className="h-24 rounded-xl bg-[#EAE4D7] dark:bg-[#042820]" />
+          <div className="h-64 rounded-xl bg-[#EAE4D7] dark:bg-[#042820]" />
+        </div>
       </div>
     );
   }
 
   if (error || !surah) {
     return (
-      <div className="p-8 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-3">
+      <div className="p-8 rounded-xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4">
         <p className="text-sm text-red-700 dark:text-red-300">{error || 'Surah tidak ditemukan.'}</p>
-        <button
-          type="button"
-          onClick={() => onNavigate('surahs')}
-          className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-medium cursor-pointer"
-        >
-          Kembali ke Direktori 114 Surah
-        </button>
+        <div className="flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={loadSurah}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Coba Muat Ulang</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('surahs')}
+            className="px-4 py-2 rounded-lg border border-[#D8D0C0] dark:border-[#124538] text-xs font-medium cursor-pointer"
+          >
+            Kembali ke Direktori 114 Surah
+          </button>
+        </div>
       </div>
     );
   }

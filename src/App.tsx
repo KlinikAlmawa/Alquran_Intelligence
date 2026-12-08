@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Moon, Sun, Maximize2, Minimize2, LogOut } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Moon, Sun, Maximize2, Minimize2, LogOut, RefreshCw, AlertTriangle } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { OverviewData, WorkspaceTab } from './types/quran';
 import { DashboardView } from './components/DashboardView';
@@ -49,29 +49,66 @@ const AppShell: React.FC = () => {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewErrorCode, setOverviewErrorCode] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const fetchOverview = () => {
+  const fetchOverview = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+
     setLoadingOverview(true);
     setOverviewError(null);
-    fetch('/api/overview')
+    setOverviewErrorCode(null);
+
+    fetch('/api/overview', {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Gagal memuat korpus Al-Qur\'an dari PostgreSQL.');
-        return res.json();
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          const errMsg =
+            (body && typeof body.error === 'string' && body.error) ||
+            'Gagal memuat korpus Al-Qur\'an dari PostgreSQL.';
+          const errCode = body && typeof body.code === 'string' ? body.code : `HTTP_${res.status}`;
+          const err = new Error(errMsg) as Error & { code?: string };
+          err.code = errCode;
+          throw err;
+        }
+        return body as OverviewData;
       })
       .then((data: OverviewData) => {
+        if (!data || !Array.isArray(data.surahsSummary) || data.surahsSummary.length === 0) {
+          throw new Error('Data 114 surah Al-Qur\'an belum tersedia di respons server.');
+        }
         setOverview(data);
       })
-      .catch((err) => {
-        setOverviewError(err.message || 'Terjadi kesalahan saat menghubungkan ke server.');
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setOverviewError('Permintaan ke server melebihi batas waktu saat menyambungkan ke PostgreSQL.');
+          setOverviewErrorCode('REQUEST_TIMEOUT');
+          return;
+        }
+        const errObj = err as { message?: string; code?: string };
+        setOverviewError(errObj?.message || 'Terjadi kesalahan saat menghubungkan ke server PostgreSQL.');
+        setOverviewErrorCode(errObj?.code || null);
       })
       .finally(() => {
+        window.clearTimeout(timeoutId);
         setLoadingOverview(false);
       });
-  };
+  }, []);
 
   useEffect(() => {
     fetchOverview();
-  }, []);
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, [fetchOverview]);
 
   const handleNavigate = (
     tab: WorkspaceTab,
@@ -260,28 +297,40 @@ const AppShell: React.FC = () => {
       {/* Main Content Container */}
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 py-8 lg:py-10">
         {loadingOverview ? (
-          <div className="py-16 text-center space-y-4">
-            <div className="w-10 h-10 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
+          <div className="py-16 text-center space-y-4" role="status" aria-live="polite">
+            <div className="w-11 h-11 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin mx-auto" />
             <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
               Menyiapkan Perpustakaan Digital Al-Qur&apos;an...
             </h2>
-            <p className="text-xs text-[#5A6B63] dark:text-[#A9BBB3] max-w-md mx-auto">
-              Memuat indeks 114 surah, 6.236 ayat Rasm Utsmani, terjemahan resmi Kemenag RI, serta
+            <p className="text-xs text-[#5A6B63] dark:text-[#A9BBB3] max-w-md mx-auto leading-relaxed">
+              Memuat indeks 114 surah, 30 juz, 6.236 ayat Rasm Utsmani, terjemahan resmi Kemenag RI, serta
               katalog referensi kitab klasik dari PostgreSQL.
             </p>
           </div>
         ) : overviewError || !overview ? (
           <div className="p-10 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4 max-w-xl mx-auto">
+            <div className="w-11 h-11 rounded-full bg-[#5E2430]/10 dark:bg-[#5E2430]/40 text-[#5E2430] dark:text-[#F6C8D1] flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
             <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
               Koneksi Data Terkendala
             </h2>
-            <p className="text-sm text-[#4A5D55] dark:text-[#B5C4BD]">{overviewError}</p>
+            <p className="text-sm text-[#4A5D55] dark:text-[#B5C4BD] leading-relaxed">
+              {overviewError || 'Gagal memuat korpus Al-Qur\'an dari PostgreSQL.'}
+            </p>
+            {overviewErrorCode && (
+              <p className="text-xs font-mono-data text-[#7A6438] dark:text-[#C7A56B]">
+                Kode Diagnostik: {overviewErrorCode}
+              </p>
+            )}
             <button
               type="button"
               onClick={fetchOverview}
-              className="px-5 py-2.5 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+              disabled={loadingOverview}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#063D30] hover:bg-[#0A5745] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              Coba Muat Ulang
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingOverview ? 'animate-spin' : ''}`} />
+              <span>Coba Muat Ulang</span>
             </button>
           </div>
         ) : (
