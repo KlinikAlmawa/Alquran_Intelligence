@@ -1,0 +1,225 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --emerald-deep: #063D30;
+    --forest-dark: #022C22;
+    --gold-antique: #C7A56B;
+    --ivory-canvas: #F8F5EC;
+    --pure-white: #FFFFFF;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #F8F5EC;
+    color: #14241E;
+    scroll-behavior: smooth;
+  }
+
+  html.dark {
+    background-color: #021C16;
+    color: #F4EFE4;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-mono-data {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-arabic-uthmani {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  line-height: 2.35;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.font-arabic-standard {
+  font-family: 'Amiri', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  line-height: 2.15;
+}
+
+.islamic-lattice-bg {
+  background-image: url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C7A56B' stroke-opacity='0.09' stroke-width='0.8'%3E%3Cpath d='M40 0L51.7 28.3L80 40L51.7 51.7L40 80L28.3 51.7L0 40L28.3 28.3Z'/%3E%3Ccircle cx='40' cy='40' r='11'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.dark .islamic-lattice-bg {
+  background-image: url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C7A56B' stroke-opacity='0.06' stroke-width='0.8'%3E%3Cpath d='M40 0L51.7 28.3L80 40L51.7 51.7L40 80L28.3 51.7L0 40L28.3 28.3Z'/%3E%3Ccircle cx='40' cy='40' r='11'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+@media print {
+  header, nav, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+}
+
+@keyframes header-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.header-marquee-mask {
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000000 10%,
+    #000000 90%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000000 10%,
+    #000000 90%,
+    transparent 100%
+  );
+}
+
+.header-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: header-marquee-scroll 26s linear infinite;
+}
+
+.header-marquee-container:hover .header-marquee-track,
+.header-marquee-container:focus-visible .header-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-marquee-track {
+    animation: none;
+  }
+  .header-marquee-clone {
+    display: none;
+  }
+  .header-marquee-mask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .panel-image-glide {
+    animation: none !important;
+    transform: none !important;
+  }
+  .surah-marquee-track {
+    animation: none !important;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 1rem;
+  }
+  .surah-marquee-clone {
+    display: none;
+  }
+  .surah-marquee-row {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@keyframes panel-image-glide {
+  0% {
+    transform: translate3d(-7%, -1.5%, 0) scale(1.24);
+  }
+  50% {
+    transform: translate3d(0%, 1.5%, 0) scale(1.27);
+  }
+  100% {
+    transform: translate3d(7%, -1%, 0) scale(1.24);
+  }
+}
+
+.panel-image-frame {
+  position: relative;
+  overflow: hidden;
+}
+
+.panel-image-glide {
+  will-change: transform;
+  transform-origin: center center;
+  animation: panel-image-glide 20s ease-in-out infinite alternate;
+}
+
+.panel-image-frame:hover .panel-image-glide {
+  animation-play-state: paused;
+}
+
+@keyframes surah-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes surah-marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.surah-marquee-row {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000000 3%,
+    #000000 97%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000000 3%,
+    #000000 97%,
+    transparent 100%
+  );
+}
+
+.surah-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-name: surah-marquee-left;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.surah-marquee-track-reverse {
+  animation-name: surah-marquee-right;
+}
+
+.surah-marquee-row:hover .surah-marquee-track,
+.surah-marquee-row:focus-within .surah-marquee-track {
+  animation-play-state: paused;
+}
+
+
+

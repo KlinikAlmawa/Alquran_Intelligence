@@ -1,0 +1,6 @@
+{
+  "name": "Al-Qur'an Intelligence",
+  "description": "The Complete Digital Qur'an Knowledge Library — Explore Every Verse. Understand Every Revelation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
