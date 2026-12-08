@@ -298,18 +298,69 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
     const filteredRefs =
       refCategory === 'all' ? references : references.filter((r) => r.category === refCategory);
 
+    const refJewelTones = [
+      {
+        card: 'bg-[#063D30] dark:bg-[#042E24] border-[#72C2A8]/45 hover:border-[#C7A56B]',
+        eyebrow: 'text-[#F5DFB3]',
+        arabic: 'text-[#E5C384]',
+        metaBox: 'bg-[#032A21]/75 border-[#72C2A8]/25',
+        label: 'text-[#B8DFD2]',
+        link: 'text-[#F5DFB3] hover:text-white',
+      },
+      {
+        card: 'bg-[#143658] dark:bg-[#102B47] border-[#78A6D8]/45 hover:border-[#C7A56B]',
+        eyebrow: 'text-[#B8D7F7]',
+        arabic: 'text-[#F5DFB3]',
+        metaBox: 'bg-[#0C223A]/75 border-[#78A6D8]/25',
+        label: 'text-[#BDD9F5]',
+        link: 'text-[#B8D7F7] hover:text-white',
+      },
+      {
+        card: 'bg-[#5A3E1B] dark:bg-[#493215] border-[#E0BE7F]/45 hover:border-[#F5DFB3]',
+        eyebrow: 'text-[#F5DFB3]',
+        arabic: 'text-[#FFE8BC]',
+        metaBox: 'bg-[#3A270F]/75 border-[#E0BE7F]/25',
+        label: 'text-[#F0D9AA]',
+        link: 'text-[#F5DFB3] hover:text-white',
+      },
+      {
+        card: 'bg-[#0F464B] dark:bg-[#0B373B] border-[#6CC2C7]/45 hover:border-[#C7A56B]',
+        eyebrow: 'text-[#B5ECEF]',
+        arabic: 'text-[#F5DFB3]',
+        metaBox: 'bg-[#092C30]/75 border-[#6CC2C7]/25',
+        label: 'text-[#BCECEE]',
+        link: 'text-[#B5ECEF] hover:text-white',
+      },
+      {
+        card: 'bg-[#54212D] dark:bg-[#431923] border-[#D994A2]/45 hover:border-[#F5DFB3]',
+        eyebrow: 'text-[#F6C8D1]',
+        arabic: 'text-[#F5DFB3]',
+        metaBox: 'bg-[#36131C]/75 border-[#D994A2]/25',
+        label: 'text-[#F3CFD6]',
+        link: 'text-[#F6C8D1] hover:text-white',
+      },
+      {
+        card: 'bg-[#252B54] dark:bg-[#1C2142] border-[#969CE0]/45 hover:border-[#C7A56B]',
+        eyebrow: 'text-[#CFD3FA]',
+        arabic: 'text-[#F5DFB3]',
+        metaBox: 'bg-[#171B38]/75 border-[#969CE0]/25',
+        label: 'text-[#D6DAFA]',
+        link: 'text-[#CFD3FA] hover:text-white',
+      },
+    ];
+
     return (
       <div className="space-y-8">
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-7 bg-[#063D30] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/30 flex flex-col justify-between">
+          <div className="lg:col-span-7 bg-gradient-to-br from-[#063D30] via-[#0A4A3B] to-[#143658] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/45 flex flex-col justify-between">
             <div>
-              <p className="text-xs uppercase tracking-widest text-[#C7A56B]">
+              <p className="text-xs uppercase tracking-widest text-[#E5C384]">
                 Katalog Kitab Induk &amp; Transparansi Lisensi
               </p>
               <h1 className="font-display text-3xl lg:text-4xl font-semibold text-white mt-2">
                 Perpustakaan Referensi Al-Qur&apos;an
               </h1>
-              <p className="text-sm text-[#DFD8CA] leading-relaxed mt-3">
+              <p className="text-sm text-[#E5DEC9] leading-relaxed mt-3">
                 Basis data bibliografi kitab tafsir mu&apos;tabar, induk Ulumul Qur&apos;an, dan kamus bahasa
                 Arab klasik. Platform ini membedakan secara jujur antara kitab yang teksnya terintegrasi penuh per
                 ayat melalui API publik berlisensi terbuka dan kitab yang baru tersedia dalam bentuk metadata
@@ -323,10 +374,10 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                   key={c}
                   type="button"
                   onClick={() => setRefCategory(c)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     refCategory === c
                       ? 'bg-[#C7A56B] text-[#022C22] font-semibold'
-                      : 'bg-[#022C22] text-[#DFD8CA]'
+                      : 'bg-[#022C22]/85 border border-[#C7A56B]/30 text-[#DFD8CA] hover:text-white'
                   }`}
                 >
                   {c === 'all' ? `Semua (${references.length})` : c}
@@ -347,48 +398,65 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
         </section>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredRefs.map((ref) => (
-            <article
-              key={ref.id}
-              className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="text-xs font-semibold text-[#7A6438] dark:text-[#C7A56B]">
-                    {ref.category} · {ref.language}
-                  </span>
-                  <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white mt-0.5">
-                    {ref.title}
-                  </h2>
+          {filteredRefs.map((ref, idx) => {
+            const tone = refJewelTones[idx % refJewelTones.length];
+            const hasSafeUrl = ref.sourceUrl && /^https?:\/\//i.test(ref.sourceUrl);
+            return (
+              <article
+                key={ref.id}
+                className={`border rounded-2xl p-6 space-y-4 text-[#F8F5EC] transition-colors flex flex-col justify-between ${tone.card}`}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className={`text-xs font-semibold ${tone.eyebrow}`}>
+                        {ref.category} · {ref.language}
+                      </span>
+                      <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
+                        {ref.title}
+                      </h2>
+                    </div>
+                    {ref.arabicTitle && (
+                      <span className={`font-arabic-standard text-lg text-right shrink-0 ${tone.arabic}`}>
+                        {ref.arabicTitle}
+                      </span>
+                    )}
+                  </div>
+
+                  <dl className={`text-xs space-y-1.5 rounded-xl p-4 border text-[#F2EEE4] ${tone.metaBox}`}>
+                    <div>
+                      <strong className={tone.label}>Penulis:</strong> {ref.author}
+                    </div>
+                    <div>
+                      <strong className={tone.label}>Penerbit &amp; Edisi:</strong> {ref.publisher} ({ref.edition})
+                    </div>
+                    <div>
+                      <strong className={tone.label}>Jilid &amp; Cakupan:</strong> {ref.volumes} · {ref.chapterScope}
+                    </div>
+                    <div>
+                      <strong className={tone.label}>Ketersediaan Konten:</strong> {ref.contentAvailability}
+                    </div>
+                    <div>
+                      <strong className={tone.label}>Status Lisensi &amp; Verifikasi:</strong>{' '}
+                      {ref.accessLicenseStatus} ({ref.verificationStatus})
+                    </div>
+                  </dl>
                 </div>
-                {ref.arabicTitle && (
-                  <span className="font-arabic-standard text-lg text-[#063D30] dark:text-[#C7A56B] text-right">
-                    {ref.arabicTitle}
-                  </span>
+
+                {hasSafeUrl && (
+                  <a
+                    href={ref.sourceUrl!}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold hover:underline pt-1 self-start ${tone.link}`}
+                  >
+                    <span>Tautan Sumber Digital</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 )}
-              </div>
-
-              <dl className="text-xs space-y-1 text-[#2A3B34] dark:text-[#DCE5E0]">
-                <div><strong>Penulis:</strong> {ref.author}</div>
-                <div><strong>Penerbit &amp; Edisi:</strong> {ref.publisher} ({ref.edition})</div>
-                <div><strong>Jilid &amp; Cakupan:</strong> {ref.volumes} · {ref.chapterScope}</div>
-                <div><strong>Ketersediaan Konten:</strong> {ref.contentAvailability}</div>
-                <div><strong>Status Lisensi &amp; Verifikasi:</strong> {ref.accessLicenseStatus} ({ref.verificationStatus})</div>
-              </dl>
-
-              {ref.sourceUrl && (
-                <a
-                  href={ref.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#063D30] dark:text-[#C7A56B] hover:underline pt-1"
-                >
-                  <span>Tautan Sumber Digital</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       </div>
     );
@@ -397,6 +465,45 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
   // BAGIAN 7: ULUMUL QUR'AN + QUIZ
   const activeChapter = chapters.find((c) => c.slug === selectedSlug) || chapters[0];
   const score = quiz.reduce((acc, q) => (quizAnswers[q.id] === q.correctIndex ? acc + 1 : acc), 0);
+
+  const ulumJewelTones = [
+    {
+      surface: 'bg-[#063D30] dark:bg-[#042E24] border-[#72C2A8]/45 hover:border-[#C7A56B]',
+      sub: 'text-[#CFE0D9]',
+      arabic: 'text-[#E5C384]',
+      inner: 'bg-[#032A21]/80 border-[#72C2A8]/30',
+    },
+    {
+      surface: 'bg-[#143658] dark:bg-[#102B47] border-[#78A6D8]/45 hover:border-[#C7A56B]',
+      sub: 'text-[#CCE0F5]',
+      arabic: 'text-[#F5DFB3]',
+      inner: 'bg-[#0C223A]/80 border-[#78A6D8]/30',
+    },
+    {
+      surface: 'bg-[#5A3E1B] dark:bg-[#493215] border-[#E0BE7F]/45 hover:border-[#F5DFB3]',
+      sub: 'text-[#EFE1C6]',
+      arabic: 'text-[#FFE8BC]',
+      inner: 'bg-[#3A270F]/80 border-[#E0BE7F]/30',
+    },
+    {
+      surface: 'bg-[#0F464B] dark:bg-[#0B373B] border-[#6CC2C7]/45 hover:border-[#C7A56B]',
+      sub: 'text-[#C8EBED]',
+      arabic: 'text-[#F5DFB3]',
+      inner: 'bg-[#092C30]/80 border-[#6CC2C7]/30',
+    },
+    {
+      surface: 'bg-[#54212D] dark:bg-[#431923] border-[#D994A2]/45 hover:border-[#F5DFB3]',
+      sub: 'text-[#F2D9DF]',
+      arabic: 'text-[#F5DFB3]',
+      inner: 'bg-[#36131C]/80 border-[#D994A2]/30',
+    },
+    {
+      surface: 'bg-[#252B54] dark:bg-[#1C2142] border-[#969CE0]/45 hover:border-[#C7A56B]',
+      sub: 'text-[#D6DAFA]',
+      arabic: 'text-[#F5DFB3]',
+      inner: 'bg-[#171B38]/80 border-[#969CE0]/30',
+    },
+  ];
 
   const handleSubmitQuiz = () => {
     setQuizSubmitted(true);
@@ -408,15 +515,15 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
   return (
     <div className="space-y-8">
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-8 bg-[#063D30] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/30 flex flex-col justify-between">
+        <div className="lg:col-span-8 bg-gradient-to-br from-[#063D30] via-[#0A4A3B] to-[#143658] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/45 flex flex-col justify-between">
           <div>
-            <p className="text-xs uppercase tracking-widest text-[#C7A56B]">
+            <p className="text-xs uppercase tracking-widest text-[#E5C384]">
               Perpustakaan Ilmu-Ilmu Al-Qur&apos;an (20 Cabang Pokok)
             </p>
             <h1 className="font-display text-3xl lg:text-4xl font-semibold text-white mt-2">
               Ensiklopedia Ulumul Qur&apos;an
             </h1>
-            <p className="text-sm text-[#DFD8CA] leading-relaxed mt-3">
+            <p className="text-sm text-[#E5DEC9] leading-relaxed mt-3">
               Kumpulan 20 disiplin ilmu Al-Qur&apos;an mulai dari hakikat Wahyu, Nuzulul Qur&apos;an, Asbabun
               Nuzul, Nasikh-Mansukh, Muhkam-Mutasyabih, Qira&apos;at, Rasm Utsmani, hingga Munasabah dan
               Metodologi Tafsir.
@@ -426,7 +533,7 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
             <button
               type="button"
               onClick={() => setShowQuiz((v) => !v)}
-              className="px-4 py-2 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold hover:bg-[#D4B680] cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold hover:bg-[#DFB76E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {showQuiz ? 'Kembali ke Materi 20 Bab' : 'Uji Pemahaman: Kuis Ulumul Qur\'an'}
             </button>
@@ -444,18 +551,18 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
       </section>
 
       {showQuiz ? (
-        <section className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 lg:p-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE4D7] dark:border-[#124538] pb-4">
+        <section className="bg-[#143658] dark:bg-[#102B47] border border-[#78A6D8]/45 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#78A6D8]/30 pb-4">
             <div>
-              <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+              <h2 className="font-display text-2xl font-semibold text-white">
                 Kuis Ilmiah Ulumul Qur&apos;an
               </h2>
-              <p className="text-xs text-[#5A6B63] dark:text-[#A9BBB3]">
+              <p className="text-xs text-[#CCE0F5]">
                 Setiap soal dilengkapi penjelasan ilmiah dan rujukan kitab mu&apos;tabar.
               </p>
             </div>
             {quizSubmitted && (
-              <div className="font-mono-data text-lg font-semibold text-[#063D30] dark:text-[#C7A56B]">
+              <div className="font-mono-data text-lg font-semibold text-[#F5DFB3]">
                 Skor: {score} / {quiz.length}
               </div>
             )}
@@ -463,8 +570,8 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
 
           <div className="space-y-6">
             {quiz.map((q, idx) => (
-              <div key={q.id} className="space-y-3">
-                <h3 className="text-sm font-semibold text-[#14241E] dark:text-white">
+              <div key={q.id} className="p-5 rounded-xl bg-[#0C223A]/85 border border-[#78A6D8]/25 space-y-3">
+                <h3 className="text-sm font-semibold text-white">
                   {idx + 1}. {q.question}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -480,12 +587,12 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                         onClick={() => setQuizAnswers((prev) => ({ ...prev, [q.id]: oIdx }))}
                         className={`text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
                           isRight
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-900 dark:text-emerald-200'
+                            ? 'bg-[#063D30] border-[#72C2A8] text-white font-semibold'
                             : isWrong
-                              ? 'bg-red-50 dark:bg-red-950/60 border-red-600 text-red-900 dark:text-red-200'
+                              ? 'bg-[#54212D] border-[#D994A2] text-[#F6C8D1]'
                               : chosen
-                                ? 'bg-[#063D30] text-white border-[#C7A56B]'
-                                : 'bg-[#F8F5EC] dark:bg-[#022C22] border-[#D8D0C0] dark:border-[#124538]'
+                                ? 'bg-[#C7A56B] text-[#022C22] border-[#F5DFB3] font-semibold'
+                                : 'bg-[#143658] border-[#78A6D8]/35 text-[#EAF2FA] hover:border-[#C7A56B]'
                         }`}
                       >
                         {opt}
@@ -494,9 +601,9 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                   })}
                 </div>
                 {quizSubmitted && (
-                  <div className="p-3 rounded-lg bg-[#F8F5EC] dark:bg-[#022C22] text-xs text-[#2A3B34] dark:text-[#DCE5E0]">
-                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1.5 text-[#063D30] dark:text-[#C7A56B]" />
-                    <strong>Penjelasan:</strong> {q.explanation} ({q.reference})
+                  <div className="p-3.5 rounded-lg bg-[#063D30] border border-[#72C2A8]/35 text-xs text-[#E4EDE9]">
+                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1.5 text-[#F5DFB3]" />
+                    <strong className="text-[#F5DFB3]">Penjelasan:</strong> {q.explanation} ({q.reference})
                   </div>
                 )}
               </div>
@@ -508,7 +615,7 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
               <button
                 type="button"
                 onClick={handleSubmitQuiz}
-                className="px-5 py-2.5 rounded-lg bg-[#063D30] text-white text-xs font-semibold cursor-pointer"
+                className="px-5 py-2.5 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Periksa Jawaban
               </button>
@@ -519,7 +626,7 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                   setQuizAnswers({});
                   setQuizSubmitted(false);
                 }}
-                className="px-5 py-2.5 rounded-lg border border-[#D8D0C0] dark:border-[#124538] text-xs font-semibold cursor-pointer"
+                className="px-5 py-2.5 rounded-lg bg-[#063D30] hover:bg-[#0A5745] border border-[#C7A56B]/45 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Ulangi Kuis
               </button>
@@ -527,11 +634,12 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
           </div>
         </section>
       ) : (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* 20 Chapters Index */}
-          <div className="lg:col-span-4 space-y-1.5 max-h-[680px] overflow-y-auto pr-1">
-            {chapters.map((ch) => {
+          <div className="lg:col-span-4 space-y-2 max-h-[680px] overflow-y-auto pr-1">
+            {chapters.map((ch, idx) => {
               const active = activeChapter?.slug === ch.slug;
+              const tone = ulumJewelTones[idx % ulumJewelTones.length];
               return (
                 <button
                   key={ch.id}
@@ -539,14 +647,14 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                   onClick={() => setSelectedSlug(ch.slug)}
                   className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                     active
-                      ? 'bg-[#063D30] text-white border-[#C7A56B]'
-                      : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538] hover:border-[#C7A56B]'
+                      ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
+                      : `${tone.surface} text-[#F8F5EC]`
                   }`}
                 >
                   <span className="text-xs font-semibold">
                     {String(ch.orderIndex).padStart(2, '0')}. {ch.title}
                   </span>
-                  <span className={`font-arabic-standard text-sm ${active ? 'text-[#C7A56B]' : 'text-[#7A6438] dark:text-[#C7A56B]'}`}>
+                  <span className={`font-arabic-standard text-sm shrink-0 ${active ? 'text-[#022C22]' : tone.arabic}`}>
                     {ch.arabicTitle}
                   </span>
                 </button>
@@ -556,89 +664,95 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
 
           {/* Active Ulum Chapter Detail */}
           {activeChapter && (
-            <article className="lg:col-span-8 bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 lg:p-8 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAE4D7] dark:border-[#124538] pb-4">
+            <article className="lg:col-span-8 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#C7A56B]/30 pb-4">
                 <div>
-                  <span className="text-xs font-mono-data text-[#7A6438] dark:text-[#C7A56B]">
+                  <span className="text-xs font-mono-data text-[#F5DFB3]">
                     Bab {activeChapter.orderIndex} dari 20
                   </span>
-                  <h2 className="font-display text-3xl font-semibold text-[#063D30] dark:text-white mt-1">
+                  <h2 className="font-display text-3xl font-semibold text-white mt-1">
                     {activeChapter.title}
                   </h2>
                 </div>
-                <span className="font-arabic-standard text-2xl text-[#063D30] dark:text-[#C7A56B]">
+                <span className="font-arabic-standard text-2xl text-[#E5C384]">
                   {activeChapter.arabicTitle}
                 </span>
               </div>
 
-              <div className="space-y-4 text-sm text-[#1E2E28] dark:text-[#E4DFD3] leading-relaxed">
-                <div>
-                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+              <div className="space-y-4 text-sm leading-relaxed">
+                <div className="p-4 rounded-xl bg-[#143658]/90 border border-[#78A6D8]/40">
+                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#B8D7F7]">
                     Definisi &amp; Ruang Lingkup
                   </h3>
-                  <p className="mt-1.5">{activeChapter.definition}</p>
+                  <p className="mt-1.5 text-[#F2F6FB]">{activeChapter.definition}</p>
                 </div>
-                <div>
-                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <div className="p-4 rounded-xl bg-[#0F464B]/90 border border-[#6CC2C7]/40">
+                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#B5ECEF]">
                     Tinjauan Sejarah Ilmu
                   </h3>
-                  <p className="mt-1.5">{activeChapter.historicalOverview}</p>
+                  <p className="mt-1.5 text-[#EEF9FA]">{activeChapter.historicalOverview}</p>
                 </div>
-                <div>
-                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <div className="p-4 rounded-xl bg-[#032A21]/85 border border-[#72C2A8]/35">
+                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#F5DFB3]">
                     Penjelasan Ilmiah Terperinci
                   </h3>
-                  <p className="mt-1.5">{activeChapter.detailedExplanation}</p>
+                  <p className="mt-1.5 text-[#E8E2D4]">{activeChapter.detailedExplanation}</p>
                 </div>
               </div>
 
               {activeChapter.exampleVerses.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <div className="space-y-2.5">
+                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#F5DFB3]">
                     Contoh Ayat Pendukung
                   </h3>
-                  {activeChapter.exampleVerses.map((ev) => (
-                    <div
-                      key={ev.verseKey}
-                      className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538] space-y-2"
-                    >
-                      <p className="font-arabic-uthmani text-2xl text-right text-[#063D30] dark:text-white">
-                        {ev.arabicText}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-[#4A5D55] dark:text-[#B5C4BD]">{ev.note}</span>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('verse', { verseKey: ev.verseKey })}
-                          className="font-mono-data font-semibold text-[#063D30] dark:text-[#C7A56B] underline cursor-pointer"
-                        >
-                          Bedah QS. {ev.verseKey} →
-                        </button>
+                  {activeChapter.exampleVerses.map((ev, idx) => {
+                    const tone = ulumJewelTones[(idx + 2) % ulumJewelTones.length];
+                    return (
+                      <div
+                        key={ev.verseKey}
+                        className={`p-4 rounded-xl border space-y-2 ${tone.surface}`}
+                      >
+                        <p className="font-arabic-uthmani text-2xl text-right text-white">
+                          {ev.arabicText}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className={tone.sub}>{ev.note}</span>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('verse', { verseKey: ev.verseKey })}
+                            className="px-3 py-1 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-mono-data font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                          >
+                            Bedah QS. {ev.verseKey} →
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
               {activeChapter.scholarlyOpinions.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <div className="space-y-2.5">
+                  <h3 className="text-xs uppercase tracking-wider font-semibold text-[#F5DFB3]">
                     Pendapat Ulama &amp; Kaidah
                   </h3>
-                  {activeChapter.scholarlyOpinions.map((op, i) => (
-                    <div key={i} className="p-4 rounded-xl border border-[#EAE4D7] dark:border-[#124538] text-xs space-y-1">
-                      <div className="font-semibold text-[#063D30] dark:text-white">{op.scholar}</div>
-                      <p className="text-[#2A3B34] dark:text-[#DCE5E0]">{op.opinion}</p>
-                      <div className="font-mono-data text-[11px] text-[#7A6438] dark:text-[#C7A56B]">
-                        Rujukan: {op.source}
+                  {activeChapter.scholarlyOpinions.map((op, i) => {
+                    const tone = ulumJewelTones[(i + 4) % ulumJewelTones.length];
+                    return (
+                      <div key={i} className={`p-4 rounded-xl border text-xs space-y-1.5 ${tone.surface}`}>
+                        <div className="font-semibold text-[#F5DFB3] text-sm">{op.scholar}</div>
+                        <p className="text-[#F8F5EC] leading-relaxed">{op.opinion}</p>
+                        <div className={`font-mono-data text-[11px] ${tone.sub}`}>
+                          Rujukan: {op.source}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
-              <div className="pt-3 border-t border-[#EAE4D7] dark:border-[#124538] text-xs text-[#6B7A73] dark:text-[#9CB0A7]">
-                <strong>Referensi Kitab:</strong> {activeChapter.bookReferences.join(' · ')}
+              <div className="pt-3 border-t border-[#C7A56B]/30 text-xs text-[#DFD8CA]">
+                <strong className="text-[#F5DFB3]">Referensi Kitab:</strong> {activeChapter.bookReferences.join(' · ')}
               </div>
             </article>
           )}

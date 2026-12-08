@@ -22,11 +22,30 @@ const TRANSIENT_PG_CODES = new Set([
   '08006', // connection_failure
 ]);
 
+function isValidPostgresUrl(raw?: string): raw is string {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!/^postgres(ql)?:\/\/.+/i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return Boolean(parsed.hostname && parsed.hostname !== 'base');
+  } catch {
+    return false;
+  }
+}
+
+function parseValidPort(raw?: string): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const n = Number.parseInt(trimmed, 10);
+  return n >= 1 && n <= 65535 ? n : undefined;
+}
+
 function buildPoolConfig(): PoolConfig {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const host = process.env.SQL_HOST?.trim() || process.env.PGHOST?.trim();
-  const portRaw = process.env.SQL_PORT?.trim() || process.env.PGPORT?.trim() || '5432';
-  const port = Number.parseInt(portRaw, 10) || 5432;
+  const port = parseValidPort(process.env.SQL_PORT) ?? parseValidPort(process.env.PGPORT);
   const user =
     process.env.SQL_USER?.trim() ||
     process.env.SQL_ADMIN_USER?.trim() ||
@@ -38,10 +57,22 @@ function buildPoolConfig(): PoolConfig {
   const database =
     process.env.SQL_DB_NAME?.trim() || process.env.PGDATABASE?.trim();
 
+  const hasCloudSqlParams = Boolean(
+    host &&
+      host !== 'SQL_HOST' &&
+      user &&
+      user !== 'SQL_USER' &&
+      database &&
+      database !== 'SQL_DB_NAME'
+  );
+
+  const hasValidDbUrl = isValidPostgresUrl(databaseUrl);
+
   const useSsl =
-    process.env.DB_SSL === 'true' ||
-    process.env.PGSSLMODE === 'require' ||
-    (databaseUrl ? /sslmode=require/i.test(databaseUrl) : false);
+    !host?.startsWith('/') &&
+    (process.env.DB_SSL === 'true' ||
+      process.env.PGSSLMODE === 'require' ||
+      (hasValidDbUrl && /sslmode=require/i.test(databaseUrl!)));
 
   const baseConfig: PoolConfig = {
     max: 10,
@@ -52,23 +83,34 @@ function buildPoolConfig(): PoolConfig {
     ssl: useSsl ? { rejectUnauthorized: false } : undefined,
   };
 
-  if (databaseUrl) {
+  // Prefer explicit Cloud SQL parameters when configured (avoids malformed placeholder DATABASE_URL)
+  if (hasCloudSqlParams) {
+    const isSocket = host!.startsWith('/');
+    return {
+      ...baseConfig,
+      host,
+      ...(isSocket ? {} : { port: port ?? 5432 }),
+      user,
+      password,
+      database,
+    };
+  }
+
+  if (hasValidDbUrl) {
     return {
       ...baseConfig,
       connectionString: databaseUrl,
     };
   }
 
-  if (!host || !user || !database) {
-    console.warn(
-      '[DB] Konfigurasi koneksi PostgreSQL belum lengkap (DATABASE_URL atau SQL_HOST/SQL_USER/SQL_DB_NAME belum disetel).'
-    );
-  }
+  console.warn(
+    '[DB] Konfigurasi koneksi PostgreSQL belum lengkap (SQL_HOST/SQL_USER/SQL_DB_NAME atau DATABASE_URL valid belum disetel).'
+  );
 
   return {
     ...baseConfig,
     host,
-    port,
+    ...(port ? { port } : {}),
     user,
     password,
     database,

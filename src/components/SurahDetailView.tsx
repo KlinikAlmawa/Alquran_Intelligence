@@ -1,5 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Pause, Play, Printer, RefreshCw, Volume2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookOpen,
+  Pause,
+  Play,
+  Printer,
+  RefreshCw,
+  SkipBack,
+  SkipForward,
+  Square,
+  Volume2,
+} from 'lucide-react';
 import { SurahSummary, VerseRecord, WorkspaceTab } from '../types/quran';
 import { useAuth } from '../context/AuthContext';
 import { AyahRosette } from './IslamicOrnament';
@@ -18,7 +31,31 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
   const [scriptType, setScriptType] = useState<'uthmani' | 'simple'>('uthmani');
   const [showEnglish, setShowEnglish] = useState(false);
   const [playingKey, setPlayingKey] = useState<string | null>(null);
-  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(true);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const versesRef = useRef<VerseRecord[]>([]);
+  const autoAdvanceRef = useRef(autoAdvance);
+  const verseCardRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  useEffect(() => {
+    versesRef.current = verses;
+  }, [verses]);
+
+  useEffect(() => {
+    autoAdvanceRef.current = autoAdvance;
+  }, [autoAdvance]);
+
+  const stopAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+    }
+    setPlayingKey(null);
+    setIsPaused(false);
+  }, []);
 
   const loadSurah = useCallback(() => {
     let active = true;
@@ -50,29 +87,82 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
   }, [surahId]);
 
   useEffect(() => {
+    stopAudio();
     const cancel = loadSurah();
     return () => {
       cancel();
-      if (audioEl) {
-        audioEl.pause();
-      }
+      stopAudio();
     };
-  }, [loadSurah]);
+  }, [loadSurah, stopAudio]);
+
+  // Automatically scroll active verse into view when playingKey changes
+  useEffect(() => {
+    if (!playingKey) return;
+    const el = verseCardRefs.current[playingKey];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [playingKey]);
+
+  const startVerseAudio = useCallback((verse: VerseRecord) => {
+    if (!verse.audioUrl) return;
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+    }
+    const audio = audioRef.current;
+    audio.pause();
+    audio.src = verse.audioUrl;
+    audio.currentTime = 0;
+
+    audio.onended = () => {
+      if (autoAdvanceRef.current) {
+        const list = versesRef.current;
+        const idx = list.findIndex((item) => item.verseKey === verse.verseKey);
+        const nextVerse = idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null;
+        if (nextVerse && nextVerse.audioUrl) {
+          startVerseAudio(nextVerse);
+          return;
+        }
+      }
+      setPlayingKey(null);
+      setIsPaused(false);
+    };
+
+    audio.onerror = () => {
+      setPlayingKey(null);
+      setIsPaused(false);
+    };
+
+    setPlayingKey(verse.verseKey);
+    setIsPaused(false);
+    audio.play().catch(() => {
+      setPlayingKey(null);
+      setIsPaused(false);
+    });
+  }, []);
 
   const handlePlayAyah = (verse: VerseRecord) => {
     if (!verse.audioUrl) return;
-    if (audioEl) {
-      audioEl.pause();
-    }
-    if (playingKey === verse.verseKey) {
-      setPlayingKey(null);
+    if (playingKey === verse.verseKey && audioRef.current) {
+      if (audioRef.current.paused) {
+        audioRef.current.play().catch(() => {});
+        setIsPaused(false);
+      } else {
+        audioRef.current.pause();
+        setIsPaused(true);
+      }
       return;
     }
-    const audio = new Audio(verse.audioUrl);
-    audio.onended = () => setPlayingKey(null);
-    audio.play().catch(() => setPlayingKey(null));
-    setAudioEl(audio);
-    setPlayingKey(verse.verseKey);
+    startVerseAudio(verse);
+  };
+
+  const handleStepVerse = (delta: -1 | 1) => {
+    if (!playingKey) return;
+    const idx = verses.findIndex((v) => v.verseKey === playingKey);
+    const target = idx >= 0 ? verses[idx + delta] : null;
+    if (target) {
+      startVerseAudio(target);
+    }
   };
 
   if (loading) {
@@ -312,6 +402,44 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {verses.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (playingKey && !isPaused) {
+                  audioRef.current?.pause();
+                  setIsPaused(true);
+                } else if (playingKey && isPaused) {
+                  audioRef.current?.play().catch(() => {});
+                  setIsPaused(false);
+                } else {
+                  startVerseAudio(verses[0]);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#063D30] text-white text-xs font-semibold hover:bg-[#0A5745] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {playingKey && !isPaused ? (
+                <>
+                  <Pause className="w-3.5 h-3.5 text-[#C7A56B]" />
+                  <span>Jeda Tilawah Surah</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 text-[#C7A56B]" />
+                  <span>{playingKey && isPaused ? 'Lanjutkan Tilawah' : 'Putar Tilawah Surah'}</span>
+                </>
+              )}
+            </button>
+          )}
+          <label className="inline-flex items-center gap-2 text-xs text-[#3B4C45] dark:text-[#DCE5E0] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoAdvance}
+              onChange={(e) => setAutoAdvance(e.target.checked)}
+              className="accent-[#063D30] rounded cursor-pointer"
+            />
+            <span>Lanjut otomatis per ayat</span>
+          </label>
           <button
             type="button"
             onClick={() => setShowEnglish((v) => !v)}
@@ -341,11 +469,20 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
       <section className="space-y-4">
         {verses.map((v) => {
           const isBookmarked = bookmarkSet.has(v.verseKey);
-          const isPlaying = playingKey === v.verseKey;
+          const isActiveVerse = playingKey === v.verseKey;
+          const isPlayingNow = isActiveVerse && !isPaused;
           return (
             <article
               key={v.verseKey}
-              className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 space-y-4"
+              ref={(el) => {
+                verseCardRefs.current[v.verseKey] = el;
+              }}
+              aria-current={isActiveVerse ? 'true' : undefined}
+              className={`rounded-2xl p-6 space-y-4 border transition-all duration-300 ${
+                isActiveVerse
+                  ? 'bg-[#FBF6E8] dark:bg-[#084436] border-[#C7A56B] ring-2 ring-[#C7A56B]/55'
+                  : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538]'
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE4D7] dark:border-[#124538] pb-3">
                 <div className="flex items-center gap-3">
@@ -357,6 +494,11 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
                     · Juz {v.juzNumber} · Hizb {v.hizbNumber} · Rubu&apos; {v.rubuNumber} · Hal.{' '}
                     {v.pageMadinah}
                     {v.sajdahType ? ' · Ayat Sajdah' : ''}
+                    {isActiveVerse && (
+                      <span className="ml-2 font-semibold text-[#7A6438] dark:text-[#F5DFB3]">
+                        · {isPaused ? 'Tilawah Dijeda' : 'Sedang Dilantunkan'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -364,11 +506,19 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
                   <button
                     type="button"
                     onClick={() => handlePlayAyah(v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D0C0] dark:border-[#124538] text-xs font-medium text-[#14241E] dark:text-white hover:border-[#C7A56B] cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      isActiveVerse
+                        ? 'bg-[#063D30] border-[#C7A56B] text-white'
+                        : 'border-[#D8D0C0] dark:border-[#124538] text-[#14241E] dark:text-white hover:border-[#C7A56B]'
+                    }`}
                     title="Putar Audio Tilawah (Mishary Rashid Alafasy)"
                   >
-                    {isPlaying ? <Pause className="w-3.5 h-3.5 text-[#C7A56B]" /> : <Play className="w-3.5 h-3.5" />}
-                    <span>{isPlaying ? 'Jeda' : 'Tilawah'}</span>
+                    {isPlayingNow ? (
+                      <Pause className="w-3.5 h-3.5 text-[#C7A56B]" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isPlayingNow ? 'Jeda' : isActiveVerse ? 'Lanjut' : 'Tilawah'}</span>
                   </button>
                   <button
                     type="button"
@@ -412,6 +562,67 @@ export const SurahDetailView: React.FC<SurahDetailViewProps> = ({ surahId, onNav
           );
         })}
       </section>
+
+      {/* Floating Continuous Tilawah Bar */}
+      {playingKey && (() => {
+        const activeIdx = verses.findIndex((item) => item.verseKey === playingKey);
+        const activeVerse = activeIdx >= 0 ? verses[activeIdx] : null;
+        if (!activeVerse) return null;
+        return (
+          <div className="sticky bottom-4 z-30 no-print">
+            <div className="bg-[#063D30] text-[#F8F5EC] border border-[#C7A56B]/60 rounded-2xl px-5 py-3.5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Volume2 className="w-4 h-4 text-[#C7A56B] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">
+                    Tilawah QS. {activeVerse.verseKey} · {surah.nameLatin} (Ayat {activeVerse.verseNumber} dari {verses.length})
+                  </div>
+                  <div className="text-[11px] text-[#DFD8CA] truncate">
+                    {activeVerse.translationId}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={activeIdx <= 0}
+                  onClick={() => handleStepVerse(-1)}
+                  title="Ayat sebelumnya"
+                  className="p-2 rounded-lg border border-[#C7A56B]/35 text-[#F8F5EC] hover:bg-[#022C22] disabled:opacity-40 cursor-pointer"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePlayAyah(activeVerse)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold hover:bg-[#D4B680] cursor-pointer"
+                >
+                  {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                  <span>{isPaused ? 'Lanjut' : 'Jeda'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={activeIdx >= verses.length - 1}
+                  onClick={() => handleStepVerse(1)}
+                  title="Ayat berikutnya"
+                  className="p-2 rounded-lg border border-[#C7A56B]/35 text-[#F8F5EC] hover:bg-[#022C22] disabled:opacity-40 cursor-pointer"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={stopAudio}
+                  title="Hentikan tilawah"
+                  className="p-2 rounded-lg border border-[#C7A56B]/35 text-[#F8F5EC] hover:bg-[#5E2430] cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

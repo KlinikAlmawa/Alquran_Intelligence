@@ -223,19 +223,58 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
     phaseFilter === 'all' ? stages : stages.filter((s) => s.periodPhase === phaseFilter);
   const activeStage = stages.find((s) => s.orderIndex === selectedStageId) || filteredStages[0];
 
+  const historyStageTones = [
+    {
+      card: 'bg-[#063D30] dark:bg-[#042E24] border-[#72C2A8]/45 hover:border-[#C7A56B]',
+      phase: 'text-[#F5DFB3]',
+      year: 'text-[#B8DFD2]',
+      summary: 'text-[#CFE0D9]',
+    },
+    {
+      card: 'bg-[#143658] dark:bg-[#102B47] border-[#78A6D8]/45 hover:border-[#C7A56B]',
+      phase: 'text-[#B8D7F7]',
+      year: 'text-[#D3E5F8]',
+      summary: 'text-[#CCE0F5]',
+    },
+    {
+      card: 'bg-[#5A3E1B] dark:bg-[#493215] border-[#E0BE7F]/45 hover:border-[#F5DFB3]',
+      phase: 'text-[#F5DFB3]',
+      year: 'text-[#F0D9AA]',
+      summary: 'text-[#EFE1C6]',
+    },
+    {
+      card: 'bg-[#0F464B] dark:bg-[#0B373B] border-[#6CC2C7]/45 hover:border-[#C7A56B]',
+      phase: 'text-[#B5ECEF]',
+      year: 'text-[#BCECEE]',
+      summary: 'text-[#C8EBED]',
+    },
+    {
+      card: 'bg-[#54212D] dark:bg-[#431923] border-[#D994A2]/45 hover:border-[#F5DFB3]',
+      phase: 'text-[#F6C8D1]',
+      year: 'text-[#F3CFD6]',
+      summary: 'text-[#F2D9DF]',
+    },
+    {
+      card: 'bg-[#252B54] dark:bg-[#1C2142] border-[#969CE0]/45 hover:border-[#C7A56B]',
+      phase: 'text-[#CFD3FA]',
+      year: 'text-[#D6DAFA]',
+      summary: 'text-[#D6DAFA]',
+    },
+  ];
+
   return (
     <div className="space-y-8">
       {/* Editorial Hero with Hira Horizon Image */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 bg-[#063D30] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/30 flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-gradient-to-br from-[#063D30] via-[#0A4A3B] to-[#143658] text-[#F8F5EC] rounded-2xl p-8 border border-[#C7A56B]/45 flex flex-col justify-between">
           <div>
-            <p className="text-xs uppercase tracking-widest text-[#C7A56B]">
+            <p className="text-xs uppercase tracking-widest text-[#E5C384]">
               Tarikh Nuzulul Qur&apos;an &amp; Kodifikasi Mushaf
             </p>
             <h1 className="font-display text-3xl lg:text-4xl font-semibold text-white mt-2">
               Sejarah Turunnya Al-Qur&apos;an (23 Tahun Pewahyuan hingga Mushaf Utsmani)
             </h1>
-            <p className="text-sm text-[#DFD8CA] leading-relaxed mt-3">
+            <p className="text-sm text-[#E5DEC9] leading-relaxed mt-3">
               Telusuri linimasa historis dari kondisi masyarakat Makkah pra-Islam, Gua Hira (QS. Al-&apos;Alaq
               1–5), masa jeda wahyu, dakwah Makkah, hijrah ke Habasyah &amp; Madinah, hingga pengumpulan
               mushaf masa Abu Bakar dan kodifikasi resmi masa Utsman bin Affan.
@@ -248,10 +287,10 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
                 key={p}
                 type="button"
                 onClick={() => setPhaseFilter(p)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   phaseFilter === p
                     ? 'bg-[#C7A56B] text-[#022C22] font-semibold'
-                    : 'bg-[#022C22] text-[#E4DFD3] hover:text-white'
+                    : 'bg-[#022C22]/85 border border-[#C7A56B]/30 text-[#E4DFD3] hover:text-white'
                 }`}
               >
                 {p === 'all' ? 'Seluruh Era (16 Tahap)' : p}
@@ -293,11 +332,12 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
           </button>
         </div>
       ) : (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Interactive Chronology Rail */}
           <div className="lg:col-span-5 space-y-2 max-h-[640px] overflow-y-auto pr-1">
-            {filteredStages.map((stage) => {
+            {filteredStages.map((stage, idx) => {
               const isSelected = activeStage?.orderIndex === stage.orderIndex;
+              const tone = historyStageTones[idx % historyStageTones.length];
               return (
                 <button
                   key={stage.id}
@@ -305,20 +345,22 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
                   onClick={() => setSelectedStageId(stage.orderIndex)}
                   className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-[#063D30] text-white border-[#C7A56B]'
-                      : 'bg-white dark:bg-[#042820] border-[#D8D0C0] dark:border-[#124538] hover:border-[#C7A56B]'
+                      ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
+                      : `${tone.card} text-[#F8F5EC]`
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className={isSelected ? 'text-[#C7A56B]' : 'text-[#7A6438] dark:text-[#C7A56B]'}>
+                    <span className={`font-semibold ${isSelected ? 'text-[#022C22]' : tone.phase}`}>
                       {String(stage.orderIndex).padStart(2, '0')}. {stage.periodPhase}
                     </span>
-                    <span className={`font-mono-data ${isSelected ? 'text-[#DFD8CA]' : 'text-[#6B7A73] dark:text-[#9CB0A7]'}`}>
+                    <span className={`font-mono-data ${isSelected ? 'text-[#143D32]' : tone.year}`}>
                       {stage.yearLabel}
                     </span>
                   </div>
-                  <h3 className="font-display text-lg font-semibold mt-1">{stage.title}</h3>
-                  <p className={`text-xs mt-1 line-clamp-2 ${isSelected ? 'text-[#DFD8CA]' : 'text-[#5A6B63] dark:text-[#A9BBB3]'}`}>
+                  <h3 className={`font-display text-lg font-semibold mt-1 ${isSelected ? 'text-[#022C22]' : 'text-white'}`}>
+                    {stage.title}
+                  </h3>
+                  <p className={`text-xs mt-1 line-clamp-2 ${isSelected ? 'text-[#143D32]' : tone.summary}`}>
                     {stage.summary}
                   </p>
                 </button>
@@ -328,55 +370,57 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
 
           {/* Active Historical Stage Monograph */}
           {activeStage && (
-            <div className="lg:col-span-7 bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-6 lg:p-8 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAE4D7] dark:border-[#124538] pb-4">
+            <div className="lg:col-span-7 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#C7A56B]/30 pb-4">
                 <div>
-                  <span className="text-xs font-mono-data text-[#7A6438] dark:text-[#C7A56B]">
+                  <span className="text-xs font-mono-data text-[#F5DFB3]">
                     Tahap {activeStage.orderIndex} · {activeStage.periodPhase} · {activeStage.yearLabel}
                   </span>
-                  <h2 className="font-display text-3xl font-semibold text-[#063D30] dark:text-white mt-1">
+                  <h2 className="font-display text-3xl font-semibold text-white mt-1">
                     {activeStage.title}
                   </h2>
                 </div>
                 {activeStage.arabicTitle && (
-                  <span className="font-arabic-standard text-xl text-[#063D30] dark:text-[#C7A56B]">
+                  <span className="font-arabic-standard text-xl text-[#E5C384]">
                     {activeStage.arabicTitle}
                   </span>
                 )}
               </div>
 
-              <p className="text-sm sm:text-base text-[#1E2E28] dark:text-[#E4DFD3] leading-relaxed">
-                {activeStage.historicalDetails}
-              </p>
+              <div className="p-4 rounded-xl bg-[#032A21]/80 border border-[#72C2A8]/30">
+                <p className="text-sm sm:text-base text-[#F2EEE4] leading-relaxed">
+                  {activeStage.historicalDetails}
+                </p>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538]">
-                  <span className="text-xs font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-[#143658]/90 border border-[#78A6D8]/40 text-[#DCEAF7]">
+                  <span className="text-xs font-semibold text-[#F5DFB3]">
                     Tokoh Kunci
                   </span>
-                  <ul className="mt-1.5 space-y-1 text-xs text-[#2A3B34] dark:text-[#DCE5E0]">
+                  <ul className="mt-1.5 space-y-1 text-xs">
                     {activeStage.keyFigures.map((f) => (
                       <li key={f}>• {f}</li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538]">
-                  <span className="text-xs font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                <div className="p-4 rounded-xl bg-[#5A3E1B]/90 border border-[#E0BE7F]/40 text-[#EFE1C6]">
+                  <span className="text-xs font-semibold text-[#F5DFB3]">
                     Lokasi Historis &amp; Sumber Primer
                   </span>
-                  <p className="text-xs text-[#2A3B34] dark:text-[#DCE5E0] mt-1.5">
+                  <p className="text-xs mt-1.5 text-white">
                     {activeStage.location || '—'}
                   </p>
-                  <p className="text-[11px] font-mono-data text-[#6B7A73] dark:text-[#9CB0A7] mt-2">
+                  <p className="text-[11px] font-mono-data text-[#F0D9AA] mt-2">
                     Sumber: {activeStage.primarySources.join(' · ')}
                   </p>
                 </div>
               </div>
 
               {activeStage.keyVerses.length > 0 && (
-                <div className="pt-4 border-t border-[#EAE4D7] dark:border-[#124538]">
-                  <span className="text-xs font-semibold text-[#063D30] dark:text-white">
+                <div className="pt-4 border-t border-[#C7A56B]/30">
+                  <span className="text-xs font-semibold text-[#F5DFB3]">
                     Ayat Terkait dalam Fase Ini (Klik untuk Bedah Ayat):
                   </span>
                   <div className="flex flex-wrap gap-2 mt-2">
@@ -385,7 +429,7 @@ export const HistoryAndMakkiyahView: React.FC<HistoryAndMakkiyahProps> = ({
                         key={vk}
                         type="button"
                         onClick={() => onNavigate('verse', { verseKey: vk })}
-                        className="px-3 py-1.5 rounded-lg bg-[#063D30] text-white text-xs font-mono-data hover:bg-[#0A5745] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-mono-data font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                       >
                         QS. {vk} →
                       </button>

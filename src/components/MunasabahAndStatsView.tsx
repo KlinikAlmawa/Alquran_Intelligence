@@ -201,16 +201,31 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
 
     const nodeMap = new Map(nodes.map((n) => [n.verseKey, n]));
 
+    const edgeStrokeColors: Record<string, string> = {
+      munasabah_sequential: '#5FE0B7',
+      tafsir_bil_quran: '#78A6D8',
+      takhsis_bayan: '#E0BE7F',
+      thematic_parallel: '#6CC2C7',
+      makki_madani_link: '#D994A2',
+      surah_pair: '#969CE0',
+    };
+
+    const listTones = [
+      'bg-[#171B38]/90 border-[#969CE0]/30 hover:border-[#C7A56B]',
+      'bg-[#0C223A]/90 border-[#78A6D8]/30 hover:border-[#C7A56B]',
+      'bg-[#032A21]/90 border-[#72C2A8]/30 hover:border-[#C7A56B]',
+    ];
+
     return (
       <div className="space-y-8">
-        <div className="border-b border-[#D8D0C0] dark:border-[#124538] pb-6">
-          <p className="text-xs uppercase tracking-widest text-[#7A6438] dark:text-[#C7A56B]">
+        <div className="bg-gradient-to-br from-[#063D30] via-[#0F464B] to-[#143658] border border-[#C7A56B]/45 text-[#F8F5EC] rounded-2xl p-6 lg:p-8">
+          <p className="text-xs uppercase tracking-widest text-[#E5C384]">
             Ilmu Munasabah &amp; Koherensi Wahyu
           </p>
-          <h1 className="font-display text-3xl lg:text-4xl font-semibold text-[#063D30] dark:text-white mt-1">
+          <h1 className="font-display text-3xl lg:text-4xl font-semibold text-white mt-1.5">
             Peta Jaringan Munasabah Antarayat &amp; Antarsurah
           </h1>
-          <p className="text-sm text-[#4A5D55] dark:text-[#B5C4BD] mt-2 max-w-3xl">
+          <p className="text-sm text-[#E5DEC9] mt-2.5 max-w-3xl leading-relaxed">
             Visualisasi hubungan tematik, penafsiran Al-Qur&apos;an bil-Qur&apos;an, korelasi ayat berurutan,
             serta pasangan surah berdasarkan rujukan <em>Nazhm ad-Durar</em> (Al-Biqa&apos;i) dan kitab tafsir
             mu&apos;tabar. Klik garis hubungan untuk membaca penjelasannya.
@@ -218,14 +233,14 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
         </div>
 
         {/* Relationship Filter */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#0F464B] dark:bg-[#0B373B] border border-[#6CC2C7]/45">
           <button
             type="button"
             onClick={() => setRelFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               relFilter === 'all'
-                ? 'bg-[#063D30] text-white'
-                : 'bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]'
+                ? 'bg-[#C7A56B] text-[#022C22] font-semibold'
+                : 'bg-[#063D30] border border-[#C7A56B]/30 text-[#DFD8CA] hover:text-white'
             }`}
           >
             Semua Hubungan ({edges.length})
@@ -235,10 +250,10 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
               key={k}
               type="button"
               onClick={() => setRelFilter(k)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 relFilter === k
-                  ? 'bg-[#063D30] text-white'
-                  : 'bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538]'
+                  ? 'bg-[#C7A56B] text-[#022C22] font-semibold'
+                  : 'bg-[#063D30] border border-[#C7A56B]/30 text-[#DFD8CA] hover:text-white'
               }`}
             >
               {label}
@@ -246,9 +261,9 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
           ))}
         </div>
 
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Interactive Network Diagram */}
-          <div className="lg:col-span-7 bg-[#022C22] border border-[#C7A56B]/30 rounded-2xl p-4 overflow-hidden">
+          <div className="lg:col-span-7 bg-gradient-to-br from-[#063D30] via-[#022C22] to-[#0E243B] border border-[#C7A56B]/45 rounded-2xl p-4 overflow-hidden">
             <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto">
               {/* Edges */}
               {visibleEdges.map((edge) => {
@@ -256,6 +271,7 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                 const p2 = nodePositions.get(edge.targetVerseKey);
                 if (!p1 || !p2) return null;
                 const isSelected = selectedEdge?.id === edge.id;
+                const baseStroke = edgeStrokeColors[edge.relationshipType] || '#5FE0B7';
                 return (
                   <g
                     key={edge.id}
@@ -267,8 +283,9 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                       y1={p1.y}
                       x2={p2.x}
                       y2={p2.y}
-                      stroke={isSelected ? '#C7A56B' : '#2E6F5E'}
-                      strokeWidth={isSelected ? 3.5 : 1.6}
+                      stroke={isSelected ? '#F5DFB3' : baseStroke}
+                      strokeOpacity={isSelected ? 1 : 0.6}
+                      strokeWidth={isSelected ? 3.8 : 1.9}
                       strokeDasharray={edge.relationshipType === 'surah_pair' ? '5 4' : undefined}
                     />
                   </g>
@@ -297,8 +314,8 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                       cx={pos.x}
                       cy={pos.y}
                       r={isEndpoint ? 22 : 17}
-                      fill={isEndpoint ? '#C7A56B' : '#063D30'}
-                      stroke="#C7A56B"
+                      fill={isEndpoint ? '#C7A56B' : '#143658'}
+                      stroke={isEndpoint ? '#F5DFB3' : '#78A6D8'}
                       strokeWidth={1.8}
                     />
                     <text
@@ -316,7 +333,7 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                 );
               })}
             </svg>
-            <p className="text-[11px] text-[#B8C7C1] text-center pb-2">
+            <p className="text-[11px] text-[#DFD8CA] text-center pb-2">
               Klik simpul ayat atau garis penghubung untuk meninjau korelasi dan sumber tafsirnya.
             </p>
           </div>
@@ -324,62 +341,66 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
           {/* Selected Edge Explanation & Edge List */}
           <div className="lg:col-span-5 space-y-5">
             {selectedEdge && (
-              <div className="bg-white dark:bg-[#042820] border border-[#C7A56B]/50 rounded-2xl p-6 space-y-4">
-                <div className="text-xs font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+              <div className="bg-[#143658] dark:bg-[#102B47] border border-[#78A6D8]/45 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+                <div className="text-xs font-semibold text-[#F5DFB3]">
                   {REL_LABELS[selectedEdge.relationshipType] || selectedEdge.relationshipType} ·{' '}
                   QS. {selectedEdge.sourceVerseKey} ↔ QS. {selectedEdge.targetVerseKey}
                 </div>
-                <h2 className="font-display text-2xl font-semibold text-[#063D30] dark:text-white">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   {selectedEdge.title}
                 </h2>
-                <p className="text-sm text-[#23322C] dark:text-[#DCE5E0] leading-relaxed">
+                <p className="text-sm text-[#EAF2FA] leading-relaxed">
                   {selectedEdge.explanation}
                 </p>
 
-                {[selectedEdge.sourceVerseKey, selectedEdge.targetVerseKey].map((k) => {
+                {[selectedEdge.sourceVerseKey, selectedEdge.targetVerseKey].map((k, idx) => {
                   const vNode = nodeMap.get(k);
                   if (!vNode) return null;
                   return (
                     <div
                       key={k}
-                      className="p-3 rounded-xl bg-[#F8F5EC] dark:bg-[#022C22] border border-[#EAE4D7] dark:border-[#124538] space-y-1"
+                      className={`p-3.5 rounded-xl border space-y-1.5 ${
+                        idx === 0
+                          ? 'bg-[#063D30]/90 border-[#72C2A8]/40'
+                          : 'bg-[#0F464B]/90 border-[#6CC2C7]/40'
+                      }`}
                     >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-mono-data font-semibold text-[#063D30] dark:text-[#C7A56B]">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono-data font-semibold text-[#F5DFB3]">
                           QS. {vNode.surahNameLatin} ({vNode.verseKey})
                         </span>
                         <button
                           type="button"
                           onClick={() => onNavigate('verse', { verseKey: vNode.verseKey })}
-                          className="text-xs underline text-[#063D30] dark:text-[#C7A56B] cursor-pointer"
+                          className="px-2.5 py-1 rounded-md bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Bedah Ayat →
                         </button>
                       </div>
-                      <p className="font-arabic-uthmani text-lg text-right text-[#14241E] dark:text-white">
+                      <p className="font-arabic-uthmani text-lg text-right text-white">
                         {vNode.textUthmani}
                       </p>
-                      <p className="text-xs text-[#4A5D55] dark:text-[#B5C4BD]">{vNode.translationId}</p>
+                      <p className="text-xs text-[#E4EDE9]">{vNode.translationId}</p>
                     </div>
                   );
                 })}
 
-                <div className="text-[11px] font-mono-data text-[#6B7A73] dark:text-[#9CB0A7]">
+                <div className="text-[11px] font-mono-data text-[#B8D7F7]">
                   Sumber: {selectedEdge.sourceReference}
                 </div>
               </div>
             )}
 
-            <div className="bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] rounded-2xl p-4 max-h-60 overflow-y-auto space-y-1.5">
-              {visibleEdges.map((e) => (
+            <div className="bg-[#252B54] dark:bg-[#1C2142] border border-[#969CE0]/45 text-[#F8F5EC] rounded-2xl p-4 max-h-60 overflow-y-auto space-y-1.5">
+              {visibleEdges.map((e, idx) => (
                 <button
                   key={e.id}
                   type="button"
                   onClick={() => setSelectedEdge(e)}
-                  className={`w-full text-left px-3 py-2 rounded-lg text-xs cursor-pointer ${
+                  className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
                     selectedEdge?.id === e.id
-                      ? 'bg-[#063D30] text-white'
-                      : 'hover:bg-[#F8F5EC] dark:hover:bg-[#022C22]'
+                      ? 'bg-[#C7A56B] text-[#022C22] border-[#F5DFB3] font-semibold'
+                      : `${listTones[idx % listTones.length]} text-[#F8F5EC]`
                   }`}
                 >
                   <span className="font-mono-data font-semibold">
