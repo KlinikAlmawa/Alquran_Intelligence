@@ -260,23 +260,122 @@ async function startServer() {
     }
   });
 
+  // 3b. Exact Word-by-Word Qari Audio Timings (Quran.com v4)
+  const QARI_TO_QURAN_COM_ID: Record<string, number> = {
+    Alafasy_128kbps: 7,
+    'Abdurrahmaan_As-Sudais_192kbps': 3,
+    Husary_128kbps: 6,
+  };
+  const audioTimingsCache = new Map<
+    string,
+    Record<string, { audioUrl: string; segments: Array<[number, number, number]> }>
+  >();
+
+  app.get('/api/audio-timings/:surahId', async (req, res) => {
+    const surahId = Number(req.params.surahId);
+    if (Number.isNaN(surahId) || surahId < 1 || surahId > 114) {
+      return res.status(400).json({ error: 'Nomor surah tidak valid (1–114).' });
+    }
+    const qari = typeof req.query.qari === 'string' ? req.query.qari.trim() : 'Alafasy_128kbps';
+    const recitationId = QARI_TO_QURAN_COM_ID[qari] ?? 7;
+    const cacheKey = `${surahId}:${recitationId}`;
+
+    if (audioTimingsCache.has(cacheKey)) {
+      return res.json({
+        surahId,
+        qari,
+        recitationId,
+        timings: audioTimingsCache.get(cacheKey)!,
+      });
+    }
+
+    try {
+      const apiRes = await fetch(
+        `https://api.quran.com/api/v4/recitations/${recitationId}/by_chapter/${surahId}?fields=segments&per_page=300`,
+        { signal: AbortSignal.timeout(7500) }
+      );
+      if (!apiRes.ok) {
+        return res.json({ surahId, qari, recitationId, timings: {} });
+      }
+      const json = (await apiRes.json()) as {
+        audio_files?: Array<{
+          verse_key?: string;
+          url?: string;
+          segments?: Array<Array<number | string>>;
+        }>;
+      };
+
+      const timings: Record<
+        string,
+        { audioUrl: string; segments: Array<[number, number, number]> }
+      > = {};
+
+      for (const item of json.audio_files || []) {
+        if (!item.verse_key || !item.url) continue;
+        const normalizedUrl =
+          item.url.startsWith('http://') || item.url.startsWith('https://')
+            ? item.url
+            : item.url.startsWith('//')
+              ? `https:${item.url}`
+              : `https://verses.quran.com/${item.url.replace(/^\/+/, '')}`;
+
+        const parsedSegments: Array<[number, number, number]> = [];
+        for (const rawSeg of item.segments || []) {
+          if (rawSeg.length >= 4) {
+            const wordPos = Number(rawSeg[1]);
+            const startMs = Number(rawSeg[2]);
+            const endMs = Number(rawSeg[3]);
+            if (Number.isFinite(wordPos) && Number.isFinite(startMs) && Number.isFinite(endMs) && wordPos >= 1) {
+              parsedSegments.push([wordPos, startMs, endMs]);
+            }
+          } else if (rawSeg.length === 3) {
+            const wordPos = Number(rawSeg[0]);
+            const startMs = Number(rawSeg[1]);
+            const endMs = Number(rawSeg[2]);
+            if (Number.isFinite(wordPos) && Number.isFinite(startMs) && Number.isFinite(endMs) && wordPos >= 1) {
+              parsedSegments.push([wordPos, startMs, endMs]);
+            }
+          }
+        }
+        parsedSegments.sort((a, b) => a[1] - b[1]);
+        timings[item.verse_key] = {
+          audioUrl: normalizedUrl,
+          segments: parsedSegments,
+        };
+      }
+
+      if (Object.keys(timings).length > 0) {
+        audioTimingsCache.set(cacheKey, timings);
+      }
+
+      res.json({ surahId, qari, recitationId, timings });
+    } catch (error) {
+      console.error(`[API] GET /api/audio-timings/${surahId} error:`, error);
+      res.json({ surahId, qari, recitationId, timings: {} });
+    }
+  });
+
   // 4. Corpus Search & Statistics (BAGIAN 11 & 18)
   app.get('/api/search', async (req, res) => {
     try {
       await ensureDatabaseSeeded();
       const q = String(req.query.q || '').trim();
-      const limit = Math.min(Number(req.query.limit || 60), 150);
+      const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : null;
+      const explicitLimit =
+        rawLimit !== null && Number.isFinite(rawLimit) && rawLimit > 0
+          ? Math.min(Math.floor(rawLimit), 6236)
+          : null;
 
       if (!q) {
         return res.json({ query: '', totalMatches: 0, results: [] });
       }
 
       const isArabic = /[\u0600-\u06FF]/.test(q);
-      const cleanQ = isArabic ? stripArabicDiacritics(q) : q;
+      const cleanQ = isArabic ? stripArabicDiacritics(q).replace(/\s+/g, ' ') : q;
 
       const matched = await withDbRetry(
-        () =>
-          db
+        () => {
+          const baseQuery = db
             .select({
               verseKey: verses.verseKey,
               surahId: verses.surahId,
@@ -302,8 +401,10 @@ async function startServer() {
                     eq(verses.verseKey, cleanQ)
                   )
             )
-            .orderBy(asc(verses.surahId), asc(verses.verseNumber))
-            .limit(limit),
+            .orderBy(asc(verses.surahId), asc(verses.verseNumber));
+
+          return explicitLimit !== null ? baseQuery.limit(explicitLimit) : baseQuery;
+        },
         'GET /api/search'
       );
 
@@ -568,11 +669,15 @@ async function startServer() {
   app.get('/api/user/workspace', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.dbUser!.uid;
-      const [userBookmarks, userNotes, userProgress] = await Promise.all([
-        db.select().from(bookmarks).where(eq(bookmarks.userUid, uid)).orderBy(desc(bookmarks.createdAt)),
-        db.select().from(personalNotes).where(eq(personalNotes.userUid, uid)).orderBy(desc(personalNotes.updatedAt)),
-        db.select().from(learningProgress).where(eq(learningProgress.userUid, uid)).orderBy(desc(learningProgress.createdAt)),
-      ]);
+      const [userBookmarks, userNotes, userProgress] = await withDbRetry(
+        () =>
+          Promise.all([
+            db.select().from(bookmarks).where(eq(bookmarks.userUid, uid)).orderBy(desc(bookmarks.createdAt)),
+            db.select().from(personalNotes).where(eq(personalNotes.userUid, uid)).orderBy(desc(personalNotes.updatedAt)),
+            db.select().from(learningProgress).where(eq(learningProgress.userUid, uid)).orderBy(desc(learningProgress.createdAt)),
+          ]),
+        'GET /api/user/workspace'
+      );
       res.json({
         bookmarks: userBookmarks,
         notes: userNotes,
@@ -590,24 +695,28 @@ async function startServer() {
       if (!verseKey || !/^\d{1,3}:\d{1,3}$/.test(verseKey)) {
         return res.status(400).json({ error: 'Kunci ayat tidak valid.' });
       }
-      const existing = await db
-        .select()
-        .from(bookmarks)
-        .where(and(eq(bookmarks.userUid, req.dbUser!.uid), eq(bookmarks.verseKey, verseKey)));
+      const created = await withDbRetry(async () => {
+        const existing = await db
+          .select()
+          .from(bookmarks)
+          .where(and(eq(bookmarks.userUid, req.dbUser!.uid), eq(bookmarks.verseKey, verseKey)));
 
-      if (existing.length > 0) {
-        return res.json({ bookmark: existing[0] });
-      }
+        if (existing.length > 0) {
+          return { bookmark: existing[0], createdNew: false };
+        }
 
-      const [created] = await db
-        .insert(bookmarks)
-        .values({
-          userUid: req.dbUser!.uid,
-          verseKey,
-          label: label?.trim() || `Ayat ${verseKey}`,
-        })
-        .returning();
-      res.status(201).json({ bookmark: created });
+        const [inserted] = await db
+          .insert(bookmarks)
+          .values({
+            userUid: req.dbUser!.uid,
+            verseKey,
+            label: label?.trim() || `Ayat ${verseKey}`,
+          })
+          .returning();
+        return { bookmark: inserted, createdNew: true };
+      }, 'POST /api/user/bookmarks');
+
+      res.status(created.createdNew ? 201 : 200).json({ bookmark: created.bookmark });
     } catch (error) {
       console.error('POST /api/user/bookmarks error:', error);
       res.status(500).json({ error: 'Gagal menyimpan bookmark.' });
@@ -616,14 +725,18 @@ async function startServer() {
 
   app.delete('/api/user/bookmarks/:verseKey', requireAuth, async (req: AuthRequest, res) => {
     try {
-      await db
-        .delete(bookmarks)
-        .where(
-          and(
-            eq(bookmarks.userUid, req.dbUser!.uid),
-            eq(bookmarks.verseKey, req.params.verseKey)
-          )
-        );
+      await withDbRetry(
+        () =>
+          db
+            .delete(bookmarks)
+            .where(
+              and(
+                eq(bookmarks.userUid, req.dbUser!.uid),
+                eq(bookmarks.verseKey, req.params.verseKey)
+              )
+            ),
+        'DELETE /api/user/bookmarks'
+      );
       res.json({ ok: true });
     } catch (error) {
       console.error('DELETE /api/user/bookmarks error:', error);
@@ -641,15 +754,19 @@ async function startServer() {
       if (!verseKey || !content?.trim()) {
         return res.status(400).json({ error: 'Kunci ayat dan isi catatan wajib diisi.' });
       }
-      const [created] = await db
-        .insert(personalNotes)
-        .values({
-          userUid: req.dbUser!.uid,
-          verseKey,
-          noteType,
-          content: content.trim(),
-        })
-        .returning();
+      const [created] = await withDbRetry(
+        () =>
+          db
+            .insert(personalNotes)
+            .values({
+              userUid: req.dbUser!.uid,
+              verseKey,
+              noteType,
+              content: content.trim(),
+            })
+            .returning(),
+        'POST /api/user/notes'
+      );
       res.status(201).json({ note: created });
     } catch (error) {
       console.error('POST /api/user/notes error:', error);
@@ -661,9 +778,13 @@ async function startServer() {
     try {
       const id = Number(req.params.id);
       if (Number.isNaN(id)) return res.status(400).json({ error: 'ID catatan tidak valid.' });
-      await db
-        .delete(personalNotes)
-        .where(and(eq(personalNotes.id, id), eq(personalNotes.userUid, req.dbUser!.uid)));
+      await withDbRetry(
+        () =>
+          db
+            .delete(personalNotes)
+            .where(and(eq(personalNotes.id, id), eq(personalNotes.userUid, req.dbUser!.uid))),
+        'DELETE /api/user/notes'
+      );
       res.json({ ok: true });
     } catch (error) {
       console.error('DELETE /api/user/notes error:', error);
@@ -681,16 +802,20 @@ async function startServer() {
       if (!moduleType || !itemKey) {
         return res.status(400).json({ error: 'Data progres belajar tidak lengkap.' });
       }
-      const [created] = await db
-        .insert(learningProgress)
-        .values({
-          userUid: req.dbUser!.uid,
-          moduleType,
-          itemKey,
-          score: typeof score === 'number' ? score : null,
-          completed: true,
-        })
-        .returning();
+      const [created] = await withDbRetry(
+        () =>
+          db
+            .insert(learningProgress)
+            .values({
+              userUid: req.dbUser!.uid,
+              moduleType,
+              itemKey,
+              score: typeof score === 'number' ? score : null,
+              completed: true,
+            })
+            .returning(),
+        'POST /api/user/progress'
+      );
       res.status(201).json({ progress: created });
     } catch (error) {
       console.error('POST /api/user/progress error:', error);

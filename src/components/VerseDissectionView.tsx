@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   Printer,
+  Square,
   Volume2,
   Trash2,
 } from 'lucide-react';
@@ -21,10 +22,25 @@ import {
   WorkspaceTab,
 } from '../types/quran';
 import { AyahRosette } from './IslamicOrnament';
+import {
+  findMatchingWordPosition,
+  renderHighlightedArabicVerse,
+  renderHighlightedTranslationText,
+} from '../utils/quranHighlight';
+import {
+  QARI_OPTIONS,
+  SyncedArabicVerseText,
+  SyncedTranslationText,
+  VerseAudioTiming,
+  buildVerseAudioUrl,
+  resolveAudioSegmentState,
+} from '../utils/syncedTranslation';
 
 interface VerseDissectionProps {
   verseKey: string;
   surahs: SurahSummary[];
+  searchHighlightQuery?: string;
+  onBackToSearch?: () => void;
   onNavigate: (tab: WorkspaceTab, payload?: { surahId?: number; verseKey?: string }) => void;
 }
 
@@ -93,12 +109,6 @@ interface DissectionResponse {
   } | null;
 }
 
-const QARI_OPTIONS = [
-  { id: 'Alafasy_128kbps', name: 'Syaikh Mishary Rashid Alafasy' },
-  { id: 'Abdurrahmaan_As-Sudais_192kbps', name: 'Syaikh Abdurrahman As-Sudais' },
-  { id: 'Husary_128kbps', name: 'Syaikh Mahmoud Khalil Al-Hussary' },
-];
-
 const WAQAF_MARKS: Array<{ symbol: string; name: string; meaning: string }> = [
   { symbol: 'مـ', name: 'Waqaf Lazim', meaning: 'Wajib berhenti agar makna tidak berubah.' },
   { symbol: 'قلى', name: 'Al-Waqfu Aula', meaning: 'Berhenti lebih utama daripada menyambung.' },
@@ -111,6 +121,8 @@ const WAQAF_MARKS: Array<{ symbol: string; name: string; meaning: string }> = [
 export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
   verseKey,
   surahs,
+  searchHighlightQuery = '',
+  onBackToSearch,
   onNavigate,
 }) => {
   const {
@@ -129,17 +141,32 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
   const [data, setData] = useState<DissectionResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [scriptType, setScriptType] = useState<'uthmani' | 'simple'>('uthmani');
-  const [selectedQari, setSelectedQari] = useState(QARI_OPTIONS[0].id);
+  const [selectedQari, setSelectedQari] = useState<string>(QARI_OPTIONS[0].id);
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [timingsMap, setTimingsMap] = useState<Record<string, VerseAudioTiming>>({});
 
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const autoAdvanceRef = useRef(autoAdvance);
   const selectedQariRef = useRef(selectedQari);
+  const activeSurahIdRef = useRef<number>(Number(verseKey.split(':')[0]) || 1);
   const pendingAutoPlayRef = useRef(false);
   const nextVerseKeyRef = useRef<string | null>(null);
   const verseSectionRef = useRef<HTMLElement | null>(null);
+  const searchHighlightQueryRef = useRef(searchHighlightQuery);
+  const rafRef = useRef<number | null>(null);
+  const playbackTokenRef = useRef(0);
+  const timingsCacheRef = useRef<Record<string, Record<string, VerseAudioTiming>>>({});
+  const timingsPromiseRef = useRef<Record<string, Promise<Record<string, VerseAudioTiming>>>>({});
+
+  useEffect(() => {
+    searchHighlightQueryRef.current = searchHighlightQuery;
+  }, [searchHighlightQuery]);
 
   useEffect(() => {
     autoAdvanceRef.current = autoAdvance;
@@ -149,15 +176,112 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
     selectedQariRef.current = selectedQari;
   }, [selectedQari]);
 
+  const ensureTimingsFor = useCallback(
+    (targetSurahId: number, qariId: string): Promise<Record<string, VerseAudioTiming>> => {
+      const cacheKey = `${targetSurahId}:${qariId}`;
+      const cached = timingsCacheRef.current[cacheKey];
+      if (cached) {
+        if (targetSurahId === activeSurahIdRef.current && qariId === selectedQariRef.current) {
+          setTimingsMap(cached);
+        }
+        return Promise.resolve(cached);
+      }
+
+      const inflight = timingsPromiseRef.current[cacheKey];
+      if (inflight) {
+        return inflight;
+      }
+
+      const promise = fetch(
+        `/api/audio-timings/${targetSurahId}?qari=${encodeURIComponent(qariId)}`,
+        { cache: 'default' }
+      )
+        .then(async (res) => {
+          if (!res.ok) return {};
+          const body = (await res.json().catch(() => null)) as {
+            timings?: Record<string, VerseAudioTiming>;
+          } | null;
+          return body?.timings || {};
+        })
+        .catch(() => ({} as Record<string, VerseAudioTiming>))
+        .then((result) => {
+          delete timingsPromiseRef.current[cacheKey];
+          if (Object.keys(result).length > 0) {
+            timingsCacheRef.current[cacheKey] = result;
+          }
+          if (targetSurahId === activeSurahIdRef.current && qariId === selectedQariRef.current) {
+            setTimingsMap(result);
+          }
+          return result;
+        });
+
+      timingsPromiseRef.current[cacheKey] = promise;
+      return promise;
+    },
+    []
+  );
+
+  useEffect(() => {
+    const surahIdNum = Number(verseKey.split(':')[0]) || 1;
+    activeSurahIdRef.current = surahIdNum;
+    setTimingsMap(timingsCacheRef.current[`${surahIdNum}:${selectedQari}`] || {});
+    void ensureTimingsFor(surahIdNum, selectedQari);
+  }, [verseKey, selectedQari, ensureTimingsFor]);
+
+  const stopProgressLoop = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const syncAudioMetrics = useCallback((expectedToken?: number) => {
+    if (expectedToken !== undefined && playbackTokenRef.current !== expectedToken) return;
+    const audio = audioElRef.current;
+    if (!audio) return;
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    const cur = Number.isFinite(audio.currentTime) && audio.currentTime >= 0 ? audio.currentTime : 0;
+    setAudioDuration(dur);
+    setAudioCurrentTime(cur);
+    if (dur > 0) {
+      setAudioProgress(Math.min(1, Math.max(0, cur / dur)));
+    }
+  }, []);
+
+  const startProgressLoop = useCallback(
+    (expectedToken?: number) => {
+      stopProgressLoop();
+      const tick = () => {
+        if (expectedToken !== undefined && playbackTokenRef.current !== expectedToken) {
+          rafRef.current = null;
+          return;
+        }
+        const audio = audioElRef.current;
+        if (!audio || audio.paused || audio.ended) {
+          rafRef.current = null;
+          return;
+        }
+        syncAudioMetrics(expectedToken);
+        rafRef.current = window.requestAnimationFrame(tick);
+      };
+      rafRef.current = window.requestAnimationFrame(tick);
+    },
+    [stopProgressLoop, syncAudioMetrics]
+  );
+
   useEffect(() => {
     return () => {
+      playbackTokenRef.current += 1;
+      stopProgressLoop();
       if (audioElRef.current) {
         audioElRef.current.pause();
         audioElRef.current.onended = null;
         audioElRef.current.onerror = null;
+        audioElRef.current.ontimeupdate = null;
+        audioElRef.current.onloadedmetadata = null;
       }
     };
-  }, []);
+  }, [stopProgressLoop]);
 
   const [activeSubTab, setActiveSubTab] = useState<
     'kata' | 'bahasa' | 'tafsir' | 'asbab' | 'fiqh' | 'implementasi'
@@ -173,18 +297,50 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
   const [savingNote, setSavingNote] = useState(false);
 
   const playVerseAudio = useCallback(
-    (surahNum: number, verseNum: number, qariId: string) => {
+    async (surahNum: number, verseNum: number, qariId: string) => {
+      const token = ++playbackTokenRef.current;
+      stopProgressLoop();
+      if (audioElRef.current) {
+        audioElRef.current.pause();
+        audioElRef.current.onended = null;
+        audioElRef.current.onerror = null;
+        audioElRef.current.ontimeupdate = null;
+        audioElRef.current.onloadedmetadata = null;
+      }
+
+      setAudioProgress(0);
+      setAudioCurrentTime(0);
+      setAudioDuration(0);
+      setIsPlaying(true);
+
+      const loadedTimings = await ensureTimingsFor(surahNum, qariId);
+      if (playbackTokenRef.current !== token) return;
+
+      const timing = loadedTimings[`${surahNum}:${verseNum}`];
+      const srcUrl = timing?.audioUrl || buildVerseAudioUrl(surahNum, verseNum, qariId);
+
       if (!audioElRef.current) {
         audioElRef.current = new Audio();
       }
       const audio = audioElRef.current;
-      const sPad = String(surahNum).padStart(3, '0');
-      const aPad = String(verseNum).padStart(3, '0');
       audio.pause();
-      audio.src = `https://everyayah.com/data/${qariId}/${sPad}${aPad}.mp3`;
+      audio.src = srcUrl;
       audio.currentTime = 0;
 
+      audio.onloadedmetadata = () => {
+        if (playbackTokenRef.current !== token) return;
+        syncAudioMetrics(token);
+      };
+
+      audio.ontimeupdate = () => {
+        if (playbackTokenRef.current !== token) return;
+        syncAudioMetrics(token);
+      };
+
       audio.onended = () => {
+        if (playbackTokenRef.current !== token) return;
+        stopProgressLoop();
+        setAudioProgress(1);
         const nextKey = nextVerseKeyRef.current;
         if (autoAdvanceRef.current && nextKey) {
           pendingAutoPlayRef.current = true;
@@ -192,33 +348,71 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
           return;
         }
         setIsPlaying(false);
+        setAudioProgress(0);
+        setAudioCurrentTime(0);
       };
 
       audio.onerror = () => {
+        if (playbackTokenRef.current !== token) return;
+        stopProgressLoop();
         pendingAutoPlayRef.current = false;
         setIsPlaying(false);
+        setAudioProgress(0);
       };
 
-      setIsPlaying(true);
-      audio.play().catch(() => {
-        pendingAutoPlayRef.current = false;
-        setIsPlaying(false);
-      });
+      audio
+        .play()
+        .then(() => {
+          if (playbackTokenRef.current !== token) {
+            audio.pause();
+            return;
+          }
+          startProgressLoop(token);
+        })
+        .catch(() => {
+          if (playbackTokenRef.current !== token) return;
+          stopProgressLoop();
+          pendingAutoPlayRef.current = false;
+          setIsPlaying(false);
+          setAudioProgress(0);
+        });
     },
-    [onNavigate]
+    [ensureTimingsFor, onNavigate, startProgressLoop, stopProgressLoop, syncAudioMetrics]
   );
+
+  const playVerseAudioRef = useRef(playVerseAudio);
+  useEffect(() => {
+    playVerseAudioRef.current = playVerseAudio;
+  }, [playVerseAudio]);
 
   useEffect(() => {
     const [sStr, aStr] = verseKey.split(':');
     setJumpSurah(Number(sStr) || 1);
     setJumpAyah(Number(aStr) || 1);
     setSelectedWordPos(null);
+    playbackTokenRef.current += 1;
+    stopProgressLoop();
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.onended = null;
+      audioElRef.current.onerror = null;
+      audioElRef.current.ontimeupdate = null;
+      audioElRef.current.onloadedmetadata = null;
+    }
+    setAudioProgress(0);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
+    setIsPlaying(false);
 
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
     setError(null);
 
-    fetch(`/api/verses/${encodeURIComponent(verseKey)}`, { cache: 'no-store' })
+    fetch(`/api/verses/${encodeURIComponent(verseKey)}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
       .then(async (res) => {
         if (!res.ok) {
           const errJson = await res.json().catch(() => ({}));
@@ -229,6 +423,13 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
       .then((resData: DissectionResponse) => {
         if (!active) return;
         setData(resData);
+        const matchedPos = findMatchingWordPosition(
+          resData.words || [],
+          searchHighlightQueryRef.current
+        );
+        if (matchedPos !== null) {
+          setSelectedWordPos(matchedPos);
+        }
         nextVerseKeyRef.current =
           resData.navigation.nextKey ||
           (resData.surah.number < 114 ? `${resData.surah.number + 1}:1` : null);
@@ -240,17 +441,17 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
           window.requestAnimationFrame(() => {
             verseSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           });
-          playVerseAudio(
+          playVerseAudioRef.current(
             resData.verse.surahId,
             resData.verse.verseNumber,
             selectedQariRef.current
           );
         }
       })
-      .catch((err) => {
-        if (!active) return;
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
         pendingAutoPlayRef.current = false;
-        setError(err.message);
+        setError(err instanceof Error ? err.message : 'Gagal memuat analisis ayat.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -258,8 +459,9 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [verseKey, playVerseAudio]);
+  }, [verseKey, reloadTick, stopProgressLoop]);
 
   const handleJump = (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,16 +473,49 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
 
   const handlePlayVerseAudio = () => {
     if (!data) return;
-    if (isPlaying && audioElRef.current) {
-      audioElRef.current.pause();
+    const audio = audioElRef.current;
+    if (isPlaying && audio) {
+      audio.pause();
+      stopProgressLoop();
+      syncAudioMetrics();
       pendingAutoPlayRef.current = false;
       setIsPlaying(false);
+      return;
+    }
+    if (
+      !isPlaying &&
+      audio &&
+      audio.src &&
+      audioProgress > 0 &&
+      audioProgress < 0.99 &&
+      audio.paused
+    ) {
+      const activeToken = playbackTokenRef.current;
+      setIsPlaying(true);
+      audio
+        .play()
+        .then(() => startProgressLoop(activeToken))
+        .catch(() => setIsPlaying(false));
       return;
     }
     nextVerseKeyRef.current =
       data.navigation.nextKey ||
       (data.surah.number < 114 ? `${data.surah.number + 1}:1` : null);
-    playVerseAudio(data.verse.surahId, data.verse.verseNumber, selectedQari);
+    void playVerseAudio(data.verse.surahId, data.verse.verseNumber, selectedQari);
+  };
+
+  const handleStopVerseAudio = () => {
+    playbackTokenRef.current += 1;
+    stopProgressLoop();
+    pendingAutoPlayRef.current = false;
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.currentTime = 0;
+    }
+    setIsPlaying(false);
+    setAudioProgress(0);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
   };
 
   const handlePlayWordAudio = (audioUrl: string | null) => {
@@ -337,10 +572,15 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
 
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-16 rounded-xl bg-[#EAE4D7] dark:bg-[#042820]" />
-        <div className="h-56 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820]" />
-        <div className="h-96 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820]" />
+      <div className="space-y-6" role="status" aria-live="polite">
+        <div className="p-6 rounded-xl bg-[#063D30]/10 dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] flex items-center gap-3">
+          <div className="w-5 h-5 border-2 border-[#C7A56B] border-t-[#063D30] rounded-full animate-spin shrink-0" />
+          <p className="text-xs font-medium text-[#063D30] dark:text-[#F5DFB3]">
+            Membedah QS. {verseKey} (teks Rasm Utsmani, morfologi kata, dan komparasi tafsir)...
+          </p>
+        </div>
+        <div className="h-56 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />
+        <div className="h-96 rounded-2xl bg-[#EAE4D7] dark:bg-[#042820] animate-pulse" />
       </div>
     );
   }
@@ -349,13 +589,31 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
     return (
       <div className="p-8 rounded-2xl bg-white dark:bg-[#042820] border border-[#D8D0C0] dark:border-[#124538] text-center space-y-4">
         <p className="text-sm text-red-700 dark:text-red-300">{error || 'Ayat tidak ditemukan.'}</p>
-        <button
-          type="button"
-          onClick={() => onNavigate('verse', { verseKey: '1:1' })}
-          className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-medium cursor-pointer"
-        >
-          Buka QS. Al-Fatihah 1:1
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="px-4 py-2 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold cursor-pointer"
+          >
+            Coba Muat Ulang
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('verse', { verseKey: '1:1' })}
+            className="px-4 py-2 rounded-lg bg-[#063D30] text-white text-xs font-medium cursor-pointer"
+          >
+            Buka QS. Al-Fatihah 1:1
+          </button>
+          {onBackToSearch && (
+            <button
+              type="button"
+              onClick={onBackToSearch}
+              className="px-4 py-2 rounded-lg border border-[#D8D0C0] dark:border-[#124538] text-xs font-medium cursor-pointer"
+            >
+              ← Kembali ke Pencarian
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -365,6 +623,14 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
   const verseNotes = notes.filter((n) => n.verseKey === verse.verseKey);
   const selectedWord = words.find((w) => w.position === selectedWordPos) || words[0] || null;
   const detectedWaqaf = WAQAF_MARKS.filter((m) => verse.textUthmani.includes(m.symbol));
+  const activeVerseTiming = timingsMap[verse.verseKey];
+  const activeCurrentTimeMs = audioCurrentTime * 1000;
+  const activeSegmentState = resolveAudioSegmentState(
+    activeCurrentTimeMs,
+    audioDuration * 1000,
+    activeVerseTiming?.segments,
+    audioProgress
+  );
 
   const jewelCycle = [
     {
@@ -410,6 +676,16 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
       {/* Top Toolbar: Mode Switcher (Learn vs Scholar) + Quick Verse Jumper */}
       <div className="bg-[#0F464B] dark:bg-[#0B373B] border border-[#6CC2C7]/45 text-[#F8F5EC] rounded-xl p-4 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4 no-print">
         <div className="flex flex-wrap items-center gap-3">
+          {onBackToSearch && (
+            <button
+              type="button"
+              onClick={onBackToSearch}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#063D30] border border-[#C7A56B]/50 text-xs font-semibold text-[#FFE45E] hover:bg-[#0A5241] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Kembali ke Pencarian</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('surah-detail', { surahId: surah.number })}
@@ -526,6 +802,28 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 no-print">
+            {(isPlaying || audioProgress > 0) && (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handlePlayVerseAudio}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold hover:bg-[#DFB76E] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{isPlaying ? 'Jeda Tilawah' : 'Lanjutkan Tilawah'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStopVerseAudio}
+                  title="Hentikan tilawah"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#C7A56B]/45 text-xs font-medium text-white hover:bg-[#022C22] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Square className="w-3 h-3" />
+                  <span>Hentikan</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-1 p-1 bg-[#022C22] rounded-lg border border-[#C7A56B]/25">
               <button
                 type="button"
@@ -581,22 +879,56 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
         </div>
 
         {/* Arabic Quranic Script */}
-        <div className="py-4 text-right">
+        <div className="py-4 text-right" dir="rtl">
           <p className="font-arabic-uthmani text-3xl sm:text-4xl lg:text-[42px] text-white leading-[2.45]">
-            {scriptType === 'uthmani' ? verse.textUthmani : verse.textSimple}
+            {isPlaying || audioProgress > 0 ? (
+              <SyncedArabicVerseText
+                text={scriptType === 'uthmani' ? verse.textUthmani : verse.textSimple}
+                isActive={true}
+                progress={audioProgress}
+                variant="dark-card"
+                segments={activeVerseTiming?.segments}
+                currentTimeMs={activeCurrentTimeMs}
+              />
+            ) : scriptType === 'uthmani' ? (
+              renderHighlightedArabicVerse(
+                verse.textUthmani,
+                verse.textSimple,
+                searchHighlightQuery
+              )
+            ) : (
+              renderHighlightedArabicVerse(
+                verse.textSimple,
+                verse.textSimple,
+                searchHighlightQuery
+              )
+            )}
           </p>
         </div>
 
         {/* Translations & Audio Tilawah Bar */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-[#C7A56B]/25">
-          <div className="lg:col-span-8 space-y-3">
+          <div className={`${isPlaying || audioProgress > 0 ? 'lg:col-span-12' : 'lg:col-span-8'} space-y-3`}>
             <div>
-              <span className="text-[11px] uppercase tracking-widest text-[#E5C384]">
-                Terjemahan Resmi Kementerian Agama RI
-              </span>
-              <p className="text-base text-white leading-relaxed mt-1">{verse.translationId}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-widest text-[#E5C384]">
+                  Terjemahan Resmi Kementerian Agama RI
+                </span>
+              </div>
+              <p className="text-base text-white leading-relaxed mt-1">
+                {isPlaying || audioProgress > 0 ? (
+                  <SyncedTranslationText
+                    text={verse.translationId}
+                    isActive={true}
+                    progress={activeSegmentState.wordProgress}
+                    variant="dark-card"
+                  />
+                ) : (
+                  renderHighlightedTranslationText(verse.translationId, searchHighlightQuery)
+                )}
+              </p>
             </div>
-            {verse.translationEn && (
+            {verse.translationEn && !(isPlaying || audioProgress > 0) && (
               <div>
                 <span className="text-[11px] uppercase tracking-widest text-[#B8D7F7]">
                   Terjemahan Inggris (Sahih International)
@@ -608,60 +940,67 @@ export const VerseDissectionView: React.FC<VerseDissectionProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-4 bg-[#032A21]/90 rounded-xl p-4 border border-[#C7A56B]/30 space-y-3 no-print">
-            <div className="flex items-center justify-between text-xs text-[#F5DFB3]">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <Volume2 className="w-4 h-4" />
-                Audio Murattal
-              </span>
-              <span>{verse.wordCount} kata · {verse.letterCount} huruf</span>
-            </div>
-            <select
-              value={selectedQari}
-              onChange={(e) => {
-                setSelectedQari(e.target.value);
-                if (audioElRef.current) audioElRef.current.pause();
-                pendingAutoPlayRef.current = false;
-                setIsPlaying(false);
-              }}
-              aria-label="Pilih Qari"
-              className="w-full px-3 py-2 rounded-lg bg-[#063D30] border border-[#C7A56B]/35 text-xs text-white"
-            >
-              {QARI_OPTIONS.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={handlePlayVerseAudio}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#DFB76E] transition-colors cursor-pointer"
-            >
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{isPlaying ? 'Jeda Tilawah' : 'Putar Tilawah Ayat'}</span>
-            </button>
-            <label className="flex items-center gap-2 text-[11px] text-[#E5DEC9] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoAdvance}
-                onChange={(e) => setAutoAdvance(e.target.checked)}
-                className="accent-[#C7A56B] rounded cursor-pointer"
-              />
-              <span>Lanjut otomatis &amp; tampilkan ayat berikutnya</span>
-            </label>
-            {autoAdvance && (navigation.nextKey || surah.number < 114) && (
-              <p className="text-[11px] font-mono-data text-[#F5DFB3]">
-                Berikutnya: QS. {navigation.nextKey || `${surah.number + 1}:1`}
-              </p>
-            )}
-            {detectedWaqaf.length > 0 && (
-              <div className="pt-2 border-t border-[#C7A56B]/20 text-[11px] text-[#DFD8CA]">
-                Tanda Waqaf pada ayat ini:{' '}
-                {detectedWaqaf.map((w) => `${w.symbol} (${w.name})`).join(' · ')}
+          {!(isPlaying || audioProgress > 0) && (
+            <div className="lg:col-span-4 bg-[#032A21]/90 rounded-xl p-4 border border-[#C7A56B]/30 space-y-3 no-print">
+              <div className="flex items-center justify-between text-xs text-[#F5DFB3]">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <Volume2 className="w-4 h-4" />
+                  Audio Murattal
+                </span>
+                <span>{verse.wordCount} kata · {verse.letterCount} huruf</span>
               </div>
-            )}
-          </div>
+              <select
+                value={selectedQari}
+                onChange={(e) => {
+                  setSelectedQari(e.target.value);
+                  playbackTokenRef.current += 1;
+                  stopProgressLoop();
+                  if (audioElRef.current) audioElRef.current.pause();
+                  pendingAutoPlayRef.current = false;
+                  setIsPlaying(false);
+                  setAudioProgress(0);
+                  setAudioCurrentTime(0);
+                  setAudioDuration(0);
+                }}
+                aria-label="Pilih Qari"
+                className="w-full px-3 py-2 rounded-lg bg-[#063D30] border border-[#C7A56B]/35 text-xs text-white"
+              >
+                {QARI_OPTIONS.map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {q.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handlePlayVerseAudio}
+                className="w-full py-2.5 px-4 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#DFB76E] transition-colors cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>Putar Tilawah Ayat</span>
+              </button>
+              <label className="flex items-center gap-2 text-[11px] text-[#E5DEC9] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoAdvance}
+                  onChange={(e) => setAutoAdvance(e.target.checked)}
+                  className="accent-[#C7A56B] rounded cursor-pointer"
+                />
+                <span>Lanjut otomatis &amp; tampilkan ayat berikutnya</span>
+              </label>
+              {autoAdvance && (navigation.nextKey || surah.number < 114) && (
+                <p className="text-[11px] font-mono-data text-[#F5DFB3]">
+                  Berikutnya: QS. {navigation.nextKey || `${surah.number + 1}:1`}
+                </p>
+              )}
+              {detectedWaqaf.length > 0 && (
+                <div className="pt-2 border-t border-[#C7A56B]/20 text-[11px] text-[#DFD8CA]">
+                  Tanda Waqaf pada ayat ini:{' '}
+                  {detectedWaqaf.map((w) => `${w.symbol} (${w.name})`).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

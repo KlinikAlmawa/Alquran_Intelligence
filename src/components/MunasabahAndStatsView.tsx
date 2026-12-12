@@ -1,6 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { OverviewData, WorkspaceTab } from '../types/quran';
+import {
+  renderHighlightedArabicVerse,
+  renderHighlightedTranslationText,
+} from '../utils/quranHighlight';
 
 interface MunasabahEdge {
   id: number;
@@ -61,7 +76,10 @@ interface MunasabahAndStatsProps {
   mode: 'munasabah' | 'statistics';
   initialQuery?: string;
   overview: OverviewData;
-  onNavigate: (tab: WorkspaceTab, payload?: { surahId?: number; verseKey?: string }) => void;
+  onNavigate: (
+    tab: WorkspaceTab,
+    payload?: { surahId?: number; verseKey?: string; query?: string; fromSearch?: boolean }
+  ) => void;
 }
 
 const REL_LABELS: Record<string, string> = {
@@ -72,6 +90,15 @@ const REL_LABELS: Record<string, string> = {
   makki_madani_link: 'Keterkaitan Makkiyah–Madaniyah',
   surah_pair: 'Pasangan Antarsurah',
 };
+
+const PRESET_CHIP_STYLES = [
+  'bg-[#04362B] border-[#5FE0B7]/45 text-[#B4F7E0] hover:bg-[#064A3B]',
+  'bg-[#102B4A] border-[#78A6D8]/45 text-[#C5E0FA] hover:bg-[#163B63]',
+  'bg-[#0D3F44] border-[#6CC2C7]/45 text-[#BDF0F3] hover:bg-[#125359]',
+  'bg-[#1D234A] border-[#969CE0]/45 text-[#D1D5FA] hover:bg-[#262E5E]',
+  'bg-[#4D3314] border-[#E0BE7F]/45 text-[#F8E7BE] hover:bg-[#63421A]',
+  'bg-[#4F1D29] border-[#D994A2]/45 text-[#FAD4DC] hover:bg-[#662635]',
+];
 
 export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
   mode,
@@ -88,12 +115,18 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
   // Statistics & Search state
   const [statsData, setStatsData] = useState<StatsResponse | null>(null);
   const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [executedQuery, setExecutedQuery] = useState(initialQuery);
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searchInfo, setSearchInfo] = useState<{ totalMatches: number; note?: string } | null>(null);
+  const [visibleSearchCount, setVisibleSearchCount] = useState<number>(200);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const searchSectionRef = useRef<HTMLElement | null>(null);
+  const resultsContainerRef = useRef<HTMLDivElement | null>(null);
+  const latestSearchIdRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -131,17 +164,33 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
   }, [reloadTick]);
 
   const runSearch = async (q: string) => {
-    if (!q.trim()) return;
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    const reqId = ++latestSearchIdRef.current;
     setSearching(true);
+    setSearchError(null);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`, { cache: 'no-store' });
-      if (res.ok) {
-        const d = await res.json();
-        setSearchResults(d.results || []);
-        setSearchInfo({ totalMatches: d.totalMatches || 0, note: d.note });
+      const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { cache: 'no-store' });
+      const d = await res.json().catch(() => null);
+      if (reqId !== latestSearchIdRef.current) return;
+      if (!res.ok) {
+        throw new Error((d && d.error) || 'Gagal menjalankan pencarian ayat dari PostgreSQL.');
       }
+      const nextResults: SearchMatch[] = d?.results || [];
+      setExecutedQuery(trimmed);
+      setSearchResults(nextResults);
+      setVisibleSearchCount(Math.min(200, Math.max(nextResults.length, 200)));
+      setSearchInfo({ totalMatches: d?.totalMatches ?? nextResults.length, note: d?.note });
+      requestAnimationFrame(() => {
+        resultsContainerRef.current?.scrollTo({ top: 0 });
+      });
+    } catch (err) {
+      if (reqId !== latestSearchIdRef.current) return;
+      setSearchError(err instanceof Error ? err.message : 'Gagal menjalankan pencarian ayat.');
     } finally {
-      setSearching(false);
+      if (reqId === latestSearchIdRef.current) {
+        setSearching(false);
+      }
     }
   };
 
@@ -151,6 +200,27 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
       runSearch(initialQuery);
     }
   }, [initialQuery, mode]);
+
+  useEffect(() => {
+    if (mode !== 'statistics' || loading) return;
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      if (executedQuery) {
+        latestSearchIdRef.current += 1;
+        setExecutedQuery('');
+        setSearchResults([]);
+        setSearchInfo(null);
+        setSearchError(null);
+        setSearching(false);
+      }
+      return;
+    }
+    if (trimmed.length < 2 || trimmed === executedQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      runSearch(trimmed);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, executedQuery, mode, loading]);
 
   if (loading) {
     return (
@@ -432,15 +502,18 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
       </div>
 
       {/* Arabic & Translation Corpus Search */}
-      <section className="bg-[#063D30] text-[#F8F5EC] rounded-2xl p-6 lg:p-8 border border-[#C7A56B]/30 space-y-5">
+      <section
+        ref={searchSectionRef}
+        className="bg-gradient-to-br from-[#063D30] via-[#0A4544] to-[#123354] text-[#F8F5EC] rounded-2xl p-6 lg:p-8 border border-[#C7A56B]/45 space-y-5"
+      >
         <div>
           <h2 className="font-display text-2xl font-semibold text-white">
             Mesin Pencarian Kata Arab &amp; Terjemahan
           </h2>
           <p className="text-xs text-[#DFD8CA] mt-1">
-            Masukkan kata Arab (misal: <span className="font-arabic-standard text-base">رحمة</span>,{' '}
-            <span className="font-arabic-standard text-base">علم</span>,{' '}
-            <span className="font-arabic-standard text-base">صبر</span>) atau kata kunci bahasa Indonesia/Inggris.
+            Masukkan kata Arab (misal: <span className="font-arabic-standard text-base text-[#F5DFB3]">رحمة</span>,{' '}
+            <span className="font-arabic-standard text-base text-[#8EF0CE]">علم</span>,{' '}
+            <span className="font-arabic-standard text-base text-[#9CC7F5]">صبر</span>) atau kata kunci bahasa Indonesia/Inggris.
           </p>
         </div>
 
@@ -452,27 +525,27 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
           className="flex flex-col sm:flex-row gap-3"
         >
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#C7A56B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#F5DFB3] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Ketik kata Arab atau Indonesia (mis. رحمة, sabar, keadilan, 2:255)..."
-              className="w-full pl-10 pr-4 py-3 rounded-lg bg-[#022C22] border border-[#C7A56B]/35 text-sm text-white placeholder:text-[#A3B8B0] focus:outline-none focus:border-[#C7A56B]"
+              className="w-full pl-10 pr-4 py-3 rounded-lg bg-[#022C22]/90 border border-[#C7A56B]/45 text-sm text-white placeholder:text-[#A3B8B0] focus:outline-none focus:border-[#F5DFB3]"
             />
           </div>
           <button
             type="submit"
             disabled={searching}
-            className="px-5 py-3 rounded-lg bg-[#C7A56B] text-[#022C22] text-sm font-semibold hover:bg-[#D4B680] cursor-pointer whitespace-nowrap shrink-0"
+            className="px-5 py-3 rounded-lg bg-[#C7A56B] text-[#022C22] text-sm font-semibold hover:bg-[#DFB76E] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             {searching ? 'Mencari...' : 'Cari di 6.236 Ayat'}
           </button>
         </form>
 
-        <div className="flex flex-wrap gap-2 text-xs">
-          <span className="text-[#B8C7C1]">Contoh Pencarian Cepat:</span>
-          {['رحمة', 'علم', 'صبر', 'keadilan', 'takwa', 'ibrahim'].map((preset) => (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[#D4E3DD]">Contoh Pencarian Cepat:</span>
+          {['رحمة', 'علم', 'صبر', 'keadilan', 'takwa', 'ibrahim'].map((preset, idx) => (
             <button
               key={preset}
               type="button"
@@ -480,49 +553,147 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
                 setSearchQuery(preset);
                 runSearch(preset);
               }}
-              className="px-2.5 py-1 rounded bg-[#022C22] border border-[#C7A56B]/30 text-[#DFD8CA] hover:border-[#C7A56B] cursor-pointer"
+              className={`px-3 py-1 rounded-lg border font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${PRESET_CHIP_STYLES[idx % PRESET_CHIP_STYLES.length]}`}
             >
               {preset}
             </button>
           ))}
         </div>
 
-        {searchInfo && (
-          <div className="pt-4 border-t border-[#C7A56B]/25 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-mono-data text-[#C7A56B]">
-                Ditemukan {searchInfo.totalMatches} kemunculan ayat (maks. 60 ditampilkan)
-              </span>
-              <span className="text-[#B8C7C1]">{searchInfo.note}</span>
-            </div>
-
-            {searchResults.length > 0 && (
-              <div className="max-h-96 overflow-y-auto space-y-2.5 pr-1">
-                {searchResults.map((m) => (
-                  <div
-                    key={m.verseKey}
-                    className="p-4 rounded-xl bg-[#022C22] border border-[#C7A56B]/25 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono-data text-[#C7A56B]">
-                        QS. {m.surahNameLatin} ({m.verseKey}) · Juz {m.juzNumber} · Hal. {m.pageMadinah}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('verse', { verseKey: m.verseKey })}
-                        className="px-2.5 py-1 rounded bg-[#C7A56B] text-[#022C22] font-semibold cursor-pointer"
-                      >
-                        Bedah Ayat →
-                      </button>
-                    </div>
-                    <p className="font-arabic-uthmani text-xl text-right text-white">{m.textUthmani}</p>
-                    <p className="text-xs text-[#DFD8CA]">{m.translationId}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+        {searching && (
+          <div className="pt-4 border-t border-[#C7A56B]/30 flex items-center gap-3 text-xs text-[#F5DFB3]" role="status" aria-live="polite">
+            <div className="w-4 h-4 border-2 border-[#C7A56B] border-t-white rounded-full animate-spin shrink-0" />
+            <span>Menelusuri korpus 6.236 ayat Al-Qur&apos;an...</span>
           </div>
         )}
+
+        {searchError && !searching && (
+          <div className="pt-4 border-t border-[#C7A56B]/30">
+            <div className="p-4 rounded-xl bg-[#4F1D29] border border-[#D994A2]/45 text-xs text-[#FAD4DC] flex flex-wrap items-center justify-between gap-3">
+              <span>{searchError}</span>
+              <button
+                type="button"
+                onClick={() => runSearch(searchQuery)}
+                className="px-3 py-1 rounded-md bg-[#EB9EAD] hover:bg-[#F4B6C3] text-[#2A0D14] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Coba Muat Ulang
+              </button>
+            </div>
+          </div>
+        )}
+
+        {searchInfo && !searching && !searchError && (() => {
+          const visibleResults = searchResults.slice(0, visibleSearchCount);
+          const hasMoreResults = visibleResults.length < searchResults.length;
+          return (
+            <div className="pt-4 border-t border-[#C7A56B]/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#022C22]/65 border border-[#C7A56B]/30 rounded-xl px-4 py-2.5">
+                <span className="font-mono-data font-semibold text-[#F5DFB3] tabular-nums">
+                  {hasMoreResults
+                    ? `Ditemukan ${searchInfo.totalMatches.toLocaleString('id-ID')} kemunculan ayat · Menampilkan ${visibleResults.length.toLocaleString('id-ID')} ayat`
+                    : `Ditemukan ${searchInfo.totalMatches.toLocaleString('id-ID')} kemunculan ayat (seluruh hasil ditampilkan)`}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-[#B8D7F7]">{searchInfo.note}</span>
+                  {hasMoreResults && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleSearchCount(searchResults.length)}
+                      className="px-3 py-1 rounded-md bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Tampilkan Semua ({searchResults.length.toLocaleString('id-ID')})
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {searchResults.length === 0 ? (
+                <div className="p-5 rounded-xl bg-[#042820]/80 border border-[#C7A56B]/25 text-xs text-[#DFD8CA]">
+                  Tidak ada ayat yang cocok dengan kata kunci <strong className="text-[#F5DFB3]">&ldquo;{executedQuery}&rdquo;</strong>. Coba kata Arab atau istilah terjemahan lainnya.
+                </div>
+              ) : (
+                <div
+                  ref={resultsContainerRef}
+                  onScroll={(e) => {
+                    if (!hasMoreResults) return;
+                    const el = e.currentTarget;
+                    if (el.scrollHeight - el.scrollTop - el.clientHeight < 360) {
+                      setVisibleSearchCount((c) => Math.min(c + 200, searchResults.length));
+                    }
+                  }}
+                  className="max-h-[38rem] overflow-y-auto space-y-2.5 pr-1"
+                >
+                  {visibleResults.map((m) => {
+                    const isExactVerseKey = executedQuery.trim() === m.verseKey;
+                    return (
+                      <div
+                        key={m.verseKey}
+                        className="p-4 rounded-xl bg-[#022C22] border border-[#C7A56B]/25 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-mono-data text-[#C7A56B] tabular-nums">
+                            QS. {m.surahNameLatin} (
+                            {isExactVerseKey ? (
+                              <mark className="bg-emerald-900/70 text-[#FFE45E] font-bold rounded px-1.5 py-0.5 ring-1 ring-[#FFE45E]/70 shadow-[0_0_12px_rgba(255,228,94,0.4)]">
+                                {m.verseKey}
+                              </mark>
+                            ) : (
+                              m.verseKey
+                            )}
+                            ) · Juz {m.juzNumber} · Hal. {m.pageMadinah}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate('verse', {
+                                verseKey: m.verseKey,
+                                query: executedQuery,
+                                fromSearch: true,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            Bedah Ayat →
+                          </button>
+                        </div>
+                        <p
+                          dir="rtl"
+                          className="font-arabic-uthmani text-xl lg:text-2xl text-right leading-[2.35] text-white"
+                        >
+                          {renderHighlightedArabicVerse(m.textUthmani, m.textSimple, executedQuery)}
+                        </p>
+                        <p className="text-xs lg:text-sm leading-relaxed text-[#DFD8CA]">
+                          {renderHighlightedTranslationText(m.translationId, executedQuery)}
+                        </p>
+                      </div>
+                    );
+                  })}
+
+                  {hasMoreResults && (
+                    <div className="pt-2 pb-1 flex flex-wrap items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleSearchCount((c) => Math.min(c + 200, searchResults.length))
+                        }
+                        className="px-4 py-2 rounded-lg bg-[#063D30] hover:bg-[#0A5745] border border-[#C7A56B]/45 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Muat 200 Ayat Berikutnya
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleSearchCount(searchResults.length)}
+                        className="px-4 py-2 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Tampilkan Semua ({searchResults.length.toLocaleString('id-ID')} Ayat)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
 
       {/* Corpus Metrics Grid */}
@@ -567,128 +738,219 @@ export const MunasabahAndStatsView: React.FC<MunasabahAndStatsProps> = ({
             </div>
           </section>
 
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Most Frequent Surface Tokens (Full 1-25) */}
-            <div className="lg:col-span-6 bg-gradient-to-br from-[#14294A] via-[#183358] to-[#0E243B] dark:from-[#0E1E38] dark:via-[#122645] dark:to-[#0A1829] border border-[#C7A56B]/55 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+          {/* Most Frequent Surface Tokens (Full 1-25) — Full Width Recharts BarChart */}
+          <section className="w-full bg-gradient-to-br from-[#14294A] via-[#183358] to-[#0E243B] dark:from-[#0E1E38] dark:via-[#122645] dark:to-[#0A1829] border border-[#C7A56B]/55 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="font-display text-2xl font-semibold text-white">
+                <h2 className="font-display text-2xl lg:text-3xl font-semibold text-white">
                   Kata Arab Paling Sering Muncul (Korpus Imla&apos;i)
                 </h2>
                 <p className="text-xs text-[#C7D7EE] mt-1">
-                  Peringkat 1–3 Puncak Emas · 4–10 Zamrud · 11–25 Lapis · Klik kata untuk mencari ayat
+                  Peringkat 1–3 Perunggu Gelap · 4–10 Zamrud Gelap · 11–25 Biru Malam · Klik batang untuk mencari ayat
                 </p>
               </div>
-              <div className="space-y-1.5">
-                {statsData.topTokens.slice(0, 25).map((t, i) => {
-                  const maxC = statsData.topTokens[0]?.count || 1;
-                  const tier =
-                    i < 3
-                      ? {
-                          row: 'bg-[#C7A56B]/15 border-[#C7A56B]/40 hover:bg-[#C7A56B]/25',
-                          rank: 'text-[#F5DC9F] font-semibold',
-                          bar: 'bg-gradient-to-r from-[#C7A56B] to-[#F5DC9F]',
-                          count: 'text-[#F8E7BE]',
-                        }
-                      : i < 10
-                        ? {
-                            row: 'bg-[#249E78]/12 border-[#4FD1C5]/20 hover:bg-[#249E78]/25',
-                            rank: 'text-[#86EFAC]',
-                            bar: 'bg-gradient-to-r from-[#249E78] to-[#5FE0B7]',
-                            count: 'text-[#D6F5EA]',
-                          }
-                        : {
-                            row: 'bg-white/[0.04] border-white/10 hover:bg-white/[0.10]',
-                            rank: 'text-[#B8D7F7]',
-                            bar: 'bg-gradient-to-r from-[#4E8BC4] to-[#8DC4F0]',
-                            count: 'text-[#D3DCF2]',
-                          };
+              <div className="flex items-center gap-4 text-xs font-sans">
+                <span className="inline-flex items-center gap-1.5 text-[#FDE68A]">
+                  <span className="w-3 h-3 rounded-sm bg-[#78350F] border border-[#FDE68A]/60 inline-block" aria-hidden="true" />
+                  Top 1–3
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[#A7F3D0]">
+                  <span className="w-3 h-3 rounded-sm bg-[#064E3B] border border-[#A7F3D0]/60 inline-block" aria-hidden="true" />
+                  4–10
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[#BFDBFE]">
+                  <span className="w-3 h-3 rounded-sm bg-[#1E3A8A] border border-[#BFDBFE]/60 inline-block" aria-hidden="true" />
+                  11–25
+                </span>
+              </div>
+            </div>
 
-                  return (
-                    <button
-                      key={t.word}
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery(t.word);
-                        runSearch(t.word);
-                      }}
-                      className={`w-full grid grid-cols-12 items-center gap-2 text-xs py-1.5 px-2.5 rounded-lg border transition-colors cursor-pointer ${tier.row}`}
-                    >
-                      <span className={`col-span-1 font-mono-data ${tier.rank}`}>
-                        {i + 1}.
-                      </span>
-                      <span className="col-span-3 font-arabic-standard text-lg leading-none text-right text-white">
-                        {t.word}
-                      </span>
-                      <div className="col-span-6 h-2.5 rounded-full bg-[#091526]/85 overflow-hidden">
-                        <div
-                          style={{ width: `${(t.count / maxC) * 100}%` }}
-                          className={`h-full rounded-full ${tier.bar}`}
+            {(() => {
+              const tokenChartData = statsData.topTokens.slice(0, 25).map((t, i) => ({
+                rank: i + 1,
+                word: t.word,
+                count: t.count,
+                countLabel: t.count.toLocaleString('id-ID'),
+                tierLabel:
+                  i < 3 ? 'Peringkat 1–3' : i < 10 ? 'Peringkat 4–10' : 'Peringkat 11–25',
+                fillGrad:
+                  i < 3
+                    ? 'url(#statBronzeGrad)'
+                    : i < 10
+                      ? 'url(#statEmeraldGrad)'
+                      : 'url(#statNavyGrad)',
+              }));
+              const maxTokenCount = Math.max(...tokenChartData.map((d) => d.count), 100);
+              const yMax = Math.ceil((maxTokenCount * 1.15) / 250) * 250;
+
+              return (
+                <div className="w-full rounded-xl bg-[#FBF9F5] border-2 border-[#C7A56B]/60 shadow-inner p-3 sm:p-5 overflow-x-auto">
+                  <div style={{ width: '100%', minWidth: '1260px' }} className="h-[430px] md:h-[470px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={tokenChartData}
+                        margin={{ top: 34, right: 20, left: 14, bottom: 16 }}
+                        barCategoryGap="22%"
+                      >
+                        <defs>
+                          <linearGradient id="statBronzeGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#78350F" />
+                            <stop offset="100%" stopColor="#451A03" />
+                          </linearGradient>
+                          <linearGradient id="statEmeraldGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#064E3B" />
+                            <stop offset="100%" stopColor="#022019" />
+                          </linearGradient>
+                          <linearGradient id="statNavyGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#1E3A8A" />
+                            <stop offset="100%" stopColor="#0F172A" />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid
+                          strokeDasharray="4 4"
+                          vertical={false}
+                          stroke="rgba(15, 23, 42, 0.14)"
                         />
+                        <XAxis
+                          dataKey="word"
+                          interval={0}
+                          height={54}
+                          tick={{
+                            fontSize: 16,
+                            fill: '#0F172A',
+                            fontWeight: 700,
+                            fontFamily: 'Amiri, Scheherazade New, serif',
+                          }}
+                          axisLine={{ stroke: 'rgba(15, 23, 42, 0.25)' }}
+                          tickLine={{ stroke: 'rgba(15, 23, 42, 0.25)' }}
+                        />
+                        <YAxis
+                          domain={[0, yMax]}
+                          width={64}
+                          tickFormatter={(val: number) => val.toLocaleString('id-ID')}
+                          tick={{ fontSize: 13, fill: '#334155', fontWeight: 600 }}
+                          axisLine={{ stroke: 'rgba(15, 23, 42, 0.25)' }}
+                          tickLine={{ stroke: 'rgba(15, 23, 42, 0.25)' }}
+                        />
+                        <Tooltip
+                          cursor={{ fill: 'rgba(199, 165, 107, 0.18)' }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const item = payload[0].payload as (typeof tokenChartData)[number];
+                            return (
+                              <div className="rounded-xl bg-[#0F172E] border border-[#C7A56B]/60 px-4 py-3 text-white shadow-xl space-y-1 min-w-[200px]">
+                                <div className="flex items-center justify-between gap-3 text-xs font-mono-data text-[#F5DFB3]">
+                                  <span>Peringkat #{item.rank}</span>
+                                  <span>{item.tierLabel}</span>
+                                </div>
+                                <div className="font-arabic-standard text-2xl text-white text-right pt-0.5">
+                                  {item.word}
+                                </div>
+                                <div className="pt-1.5 border-t border-white/15 flex items-center justify-between gap-4 text-sm font-mono-data font-bold text-[#F5DFB3]">
+                                  <span>Frekuensi:</span>
+                                  <span>{item.countLabel} kali</span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar
+                          dataKey="count"
+                          barSize={32}
+                          radius={[7, 7, 0, 0]}
+                          isAnimationActive={true}
+                          animationDuration={850}
+                          animationEasing="ease-out"
+                          activeBar={{ stroke: '#C7A56B', strokeWidth: 2, fillOpacity: 0.92 }}
+                        >
+                          <LabelList
+                            dataKey="countLabel"
+                            position="top"
+                            offset={8}
+                            fill="#0F172A"
+                            fontSize={13}
+                            fontWeight={700}
+                            fontFamily="JetBrains Mono, ui-monospace, monospace"
+                          />
+                          {tokenChartData.map((entry) => (
+                            <Cell
+                              key={`token-bar-${entry.word}`}
+                              fill={entry.fillGrad}
+                              className="cursor-pointer transition-opacity hover:opacity-90"
+                              onClick={() => {
+                                setSearchQuery(entry.word);
+                                runSearch(entry.word);
+                                searchSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
+          {/* Polysemous Words (Al-Wujuh wan-Nazha'ir) & Hapax */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-6 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
+              <h2 className="font-display text-2xl font-semibold text-white">
+                Kata Bermakna Majemuk (Al-Wujuh wan-Nazha&apos;ir)
+              </h2>
+              <div className="space-y-4">
+                {statsData.polysemousWordsCurated.map((pw, idx) => {
+                  const cardStyles = [
+                    'bg-[#143658]/90 border-[#78A6D8]/40 text-[#DCEAF7]',
+                    'bg-[#5A3E1B]/90 border-[#E0BE7F]/40 text-[#EFE1C6]',
+                    'bg-[#54212D]/90 border-[#D68E9E]/40 text-[#F4E1E5]',
+                  ];
+                  const style = cardStyles[idx % cardStyles.length];
+                  return (
+                    <div
+                      key={pw.arabic}
+                      className={`p-4 rounded-xl border space-y-1.5 text-xs ${style}`}
+                    >
+                      <div className="font-arabic-standard text-lg font-semibold text-[#F5DFB3]">
+                        {pw.arabic}
                       </div>
-                      <span className={`col-span-2 text-right font-mono-data ${tier.count}`}>
-                        {t.count.toLocaleString('id-ID')}
-                      </span>
-                    </button>
+                      <ul className="space-y-1">
+                        {pw.meanings.map((m) => (
+                          <li key={m}>• {m}</li>
+                        ))}
+                      </ul>
+                      <div className="font-mono-data text-[11px] text-[#F5DFB3]/85">
+                        Rujukan: {pw.source}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </div>
 
-            {/* Polysemous Words (Al-Wujuh wan-Nazha'ir) & Hapax */}
-            <div className="lg:col-span-6 space-y-6">
-              <div className="bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 space-y-4">
-                <h2 className="font-display text-2xl font-semibold text-white">
-                  Kata Bermakna Majemuk (Al-Wujuh wan-Nazha&apos;ir)
-                </h2>
-                <div className="space-y-4">
-                  {statsData.polysemousWordsCurated.map((pw, idx) => {
-                    const cardStyles = [
-                      'bg-[#143658]/90 border-[#78A6D8]/40 text-[#DCEAF7]',
-                      'bg-[#5A3E1B]/90 border-[#E0BE7F]/40 text-[#EFE1C6]',
-                      'bg-[#54212D]/90 border-[#D68E9E]/40 text-[#F4E1E5]',
-                    ];
-                    const style = cardStyles[idx % cardStyles.length];
-                    return (
-                      <div
-                        key={pw.arabic}
-                        className={`p-4 rounded-xl border space-y-1.5 text-xs ${style}`}
-                      >
-                        <div className="font-arabic-standard text-lg font-semibold text-[#F5DFB3]">
-                          {pw.arabic}
-                        </div>
-                        <ul className="space-y-1">
-                          {pw.meanings.map((m) => (
-                            <li key={m}>• {m}</li>
-                          ))}
-                        </ul>
-                        <div className="font-mono-data text-[11px] text-[#F5DFB3]/85">
-                          Rujukan: {pw.source}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="bg-[#0F464B] dark:bg-[#0B393E] border border-[#6BC0C5]/45 text-[#F8F5EC] rounded-2xl p-6 space-y-3">
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Contoh Kata Muncul Sekali dalam Bentuk Permukaan
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {statsData.hapaxExamples.map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery(w);
-                        runSearch(w);
-                      }}
-                      className="px-3 py-1 rounded-lg bg-[#063D30] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#C7A56B]/45 font-arabic-standard text-base transition-colors cursor-pointer"
-                    >
-                      {w}
-                    </button>
-                  ))}
-                </div>
+            <div className="lg:col-span-6 bg-[#0F464B] dark:bg-[#0B393E] border border-[#6BC0C5]/45 text-[#F8F5EC] rounded-2xl p-6 space-y-3">
+              <h3 className="font-display text-xl font-semibold text-white">
+                Contoh Kata Muncul Sekali dalam Bentuk Permukaan
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {statsData.hapaxExamples.map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(w);
+                      runSearch(w);
+                      searchSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[#063D30] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#C7A56B]/45 font-arabic-standard text-base transition-colors cursor-pointer"
+                  >
+                    {w}
+                  </button>
+                ))}
               </div>
             </div>
           </section>

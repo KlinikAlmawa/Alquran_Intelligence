@@ -70,7 +70,8 @@ export async function getOrFetchVerseWords(verseId: number, verseKey: string) {
 
   try {
     const res = await fetch(
-      `https://api.quran.com/api/v4/verses/by_key/${verseKey}?words=true&word_fields=text_uthmani,text_imlaei,transliteration,translation`
+      `https://api.quran.com/api/v4/verses/by_key/${verseKey}?words=true&word_fields=text_uthmani,text_imlaei,transliteration,translation`,
+      { signal: AbortSignal.timeout(6500) }
     );
     if (!res.ok) return [];
     const json = (await res.json()) as { verse?: { words?: QuranComWord[] } };
@@ -109,6 +110,15 @@ export async function getOrFetchVerseWords(verseId: number, verseKey: string) {
         verificationStatus: curatedWord ? 'VERIFIED' : 'DRAFT',
       };
     });
+
+    const existingAfterFetch = await db
+      .select()
+      .from(verseWords)
+      .where(eq(verseWords.verseId, verseId))
+      .orderBy(asc(verseWords.position));
+    if (existingAfterFetch.length > 0) {
+      return existingAfterFetch;
+    }
 
     const inserted = await db.insert(verseWords).values(rowsToInsert).returning();
     return inserted.sort((a, b) => a.position - b.position);
@@ -154,7 +164,9 @@ export async function getOrFetchVerseTafsirs(
     tasks.push(
       (async () => {
         try {
-          const r = await fetch(`https://equran.id/api/v2/tafsir/${surahNumber}`);
+          const r = await fetch(`https://equran.id/api/v2/tafsir/${surahNumber}`, {
+            signal: AbortSignal.timeout(6500),
+          });
           if (!r.ok) return;
           const j = (await r.json()) as {
             data?: { tafsir?: Array<{ ayat: number; teks: string }> };
@@ -187,7 +199,9 @@ export async function getOrFetchVerseTafsirs(
     tasks.push(
       (async () => {
         try {
-          const r = await fetch(`https://api.alquran.cloud/v1/ayah/${verseKey}/ar.jalalayn`);
+          const r = await fetch(`https://api.alquran.cloud/v1/ayah/${verseKey}/ar.jalalayn`, {
+            signal: AbortSignal.timeout(6500),
+          });
           if (!r.ok) return;
           const j = (await r.json()) as { data?: { text?: string } };
           if (j.data?.text) {
@@ -227,9 +241,13 @@ export async function getOrFetchVerseTafsirs(
         (async () => {
           try {
             const [arRes, enRes] = await Promise.all([
-              fetch(`https://api.quran.com/api/v4/tafsirs/${cfg.id}/by_ayah/${verseKey}`),
+              fetch(`https://api.quran.com/api/v4/tafsirs/${cfg.id}/by_ayah/${verseKey}`, {
+                signal: AbortSignal.timeout(6500),
+              }),
               cfg.enId
-                ? fetch(`https://api.quran.com/api/v4/tafsirs/${cfg.enId}/by_ayah/${verseKey}`)
+                ? fetch(`https://api.quran.com/api/v4/tafsirs/${cfg.enId}/by_ayah/${verseKey}`, {
+                    signal: AbortSignal.timeout(6500),
+                  })
                 : Promise.resolve(null),
             ]);
             if (!arRes.ok) return;
@@ -279,7 +297,22 @@ export async function getOrFetchVerseTafsirs(
   await Promise.all(tasks);
 
   if (newEntries.length > 0) {
-    await db.insert(tafsirEntries).values(newEntries);
+    try {
+      const latestExisting = await db
+        .select({ slug: tafsirSources.slug })
+        .from(tafsirEntries)
+        .innerJoin(tafsirSources, eq(tafsirEntries.sourceId, tafsirSources.id))
+        .where(eq(tafsirEntries.verseId, verseId));
+      const latestSourceIds = new Set(
+        latestExisting.map((r) => sourceBySlug.get(r.slug)?.id).filter(Boolean)
+      );
+      const dedupedEntries = newEntries.filter((e) => !latestSourceIds.has(e.sourceId));
+      if (dedupedEntries.length > 0) {
+        await db.insert(tafsirEntries).values(dedupedEntries);
+      }
+    } catch (insertErr) {
+      console.error(`[VerseTafsirs] Insert guard error for ${verseKey}:`, insertErr);
+    }
   }
 
   const finalRows = await db

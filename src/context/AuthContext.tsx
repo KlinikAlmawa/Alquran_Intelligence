@@ -93,10 +93,62 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setReadingMode((prev) => !prev);
   };
 
-  const getIdToken = useCallback(async () => {
+  const getIdToken = useCallback(async (forceRefresh = false) => {
     if (!auth.currentUser) return null;
-    return await auth.currentUser.getIdToken();
+    try {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    } catch {
+      return null;
+    }
   }, []);
+
+  const authFetchWithRetry = useCallback(
+    async (input: string, init: RequestInit = {}, retries = 2): Promise<Response | null> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return null;
+      }
+
+      let token = await getIdToken(false);
+      if (!token) return null;
+
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const headers = new Headers(init.headers);
+          headers.set('Authorization', `Bearer ${token}`);
+          const res = await fetch(input, {
+            ...init,
+            cache: 'no-store',
+            headers,
+          });
+
+          if (res.status === 401 && attempt < retries) {
+            const refreshed = await getIdToken(true);
+            if (!refreshed) return res;
+            token = refreshed;
+            continue;
+          }
+
+          if (res.status >= 500 && attempt < retries) {
+            await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+            continue;
+          }
+
+          return res;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return null;
+          }
+          if (attempt < retries) {
+            await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+            continue;
+          }
+          return null;
+        }
+      }
+      return null;
+    },
+    [getIdToken]
+  );
 
   const refreshWorkspace = useCallback(async () => {
     if (!auth.currentUser) {
@@ -106,25 +158,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     try {
-      const token = await auth.currentUser.getIdToken();
       const [meRes, wsRes] = await Promise.all([
-        fetch('/api/user/me', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/user/workspace', { headers: { Authorization: `Bearer ${token}` } }),
+        authFetchWithRetry('/api/user/me'),
+        authFetchWithRetry('/api/user/workspace'),
       ]);
-      if (meRes.ok) {
+      if (meRes?.ok) {
         const meData = await meRes.json();
         setDbUser(meData.user);
       }
-      if (wsRes.ok) {
+      if (wsRes?.ok) {
         const wsData = await wsRes.json();
         setBookmarks(wsData.bookmarks || []);
         setNotes(wsData.notes || []);
         setProgress(wsData.progress || []);
       }
-    } catch (err) {
-      console.error('Failed to sync workspace:', err);
+    } catch {
+      // Transient workspace sync errors are ignored gracefully to avoid interrupting active reading
     }
-  }, []);
+  }, [authFetchWithRetry]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -158,17 +209,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const exists = bookmarks.some((b) => b.verseKey === verseKey);
     if (exists) {
-      await fetch(`/api/user/bookmarks/${encodeURIComponent(verseKey)}`, {
+      await authFetchWithRetry(`/api/user/bookmarks/${encodeURIComponent(verseKey)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
     } else {
-      await fetch('/api/user/bookmarks', {
+      await authFetchWithRetry('/api/user/bookmarks', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ verseKey, label }),
       });
     }
@@ -176,43 +223,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addNote = async (verseKey: string, noteType: string, content: string) => {
-    const token = await getIdToken();
-    if (!token) return;
-    const res = await fetch('/api/user/notes', {
+    const res = await authFetchWithRetry('/api/user/notes', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ verseKey, noteType, content }),
     });
-    if (res.ok) {
+    if (res?.ok) {
       await refreshWorkspace();
     }
   };
 
   const deleteNote = async (id: number) => {
-    const token = await getIdToken();
-    if (!token) return;
-    await fetch(`/api/user/notes/${id}`, {
+    const res = await authFetchWithRetry(`/api/user/notes/${id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
     });
-    await refreshWorkspace();
+    if (res?.ok) {
+      await refreshWorkspace();
+    }
   };
 
   const recordProgress = async (moduleType: string, itemKey: string, score?: number) => {
-    const token = await getIdToken();
-    if (!token) return;
-    await fetch('/api/user/progress', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ moduleType, itemKey, score }),
-    });
-    await refreshWorkspace();
+    try {
+      const res = await authFetchWithRetry('/api/user/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moduleType, itemKey, score }),
+      });
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.progress) {
+          setProgress((prev) => [data.progress, ...prev.filter((p) => p.id !== data.progress.id)]);
+        } else {
+          await refreshWorkspace();
+        }
+      }
+    } catch {
+      // Background progress tracking should never interrupt verse reading or quizzes
+    }
   };
 
   return (

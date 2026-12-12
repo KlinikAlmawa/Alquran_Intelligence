@@ -1,5 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ExternalLink,
+  History,
+  Maximize2,
+  Pause,
+  Play,
+  Scale,
+  ScrollText,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { MushafEditionRecord, WorkspaceTab } from '../types/quran';
 import { useAuth } from '../context/AuthContext';
 
@@ -66,14 +80,55 @@ const SAJDAH_VERSES = [
   { key: '96:19', surah: 'Al-\'Alaq', status: 'Sunnah' },
 ];
 
+const QUESTIONS_PER_ROUND = 5;
+const QUIZ_ROUND_STORAGE_KEY = 'qi_ulum_quiz_round';
+const QUIZ_CYCLE_STORAGE_KEY = 'qi_ulum_quiz_cycle';
+
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  let s = seed + 1;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, onNavigate }) => {
   const { firebaseUser, recordProgress } = useAuth();
   const [chapters, setChapters] = useState<UlumChapter[]>([]);
   const [quiz, setQuiz] = useState<QuizQuestion[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string>('wahyu');
+  const [isChapterPopupOpen, setIsChapterPopupOpen] = useState(false);
+  const [isUlumFlowPaused, setIsUlumFlowPaused] = useState(false);
+  const chapterPopupBodyRef = useRef<HTMLDivElement | null>(null);
   const [showQuiz, setShowQuiz] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [quizRound, setQuizRound] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(QUIZ_ROUND_STORAGE_KEY));
+      return Number.isFinite(saved) && saved >= 0 ? Math.floor(saved) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [quizCycle, setQuizCycle] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(QUIZ_CYCLE_STORAGE_KEY));
+      return Number.isFinite(saved) && saved >= 0 ? Math.floor(saved) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [pendingNextQuiz, setPendingNextQuiz] = useState<{ round: number; cycle: number } | null>(null);
+  const [autoAdvanceSeconds, setAutoAdvanceSeconds] = useState<number | null>(null);
+  const [autoAdvancePaused, setAutoAdvancePaused] = useState(false);
+  const [quizChangeNotice, setQuizChangeNotice] = useState<string | null>(null);
+  const quizSectionRef = useRef<HTMLElement | null>(null);
 
   const [references, setReferences] = useState<ReferenceRecord[]>([]);
   const [editions, setEditions] = useState<MushafEditionRecord[]>([]);
@@ -117,6 +172,105 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
       active = false;
     };
   }, [reloadTick]);
+
+  const totalQuizRounds = useMemo(
+    () => Math.max(1, Math.ceil(quiz.length / QUESTIONS_PER_ROUND)),
+    [quiz.length]
+  );
+
+  const activeQuizRound = quizRound % totalQuizRounds;
+
+  const activeRoundQuiz = useMemo(() => {
+    if (quiz.length === 0) return [];
+    const orderedPool = quizCycle === 0 ? quiz : seededShuffle(quiz, quizCycle * 7919);
+    const startIdx = activeQuizRound * QUESTIONS_PER_ROUND;
+    const chunk = orderedPool.slice(startIdx, startIdx + QUESTIONS_PER_ROUND);
+    const filledChunk =
+      chunk.length < Math.min(QUESTIONS_PER_ROUND, orderedPool.length)
+        ? [...chunk, ...orderedPool.slice(0, Math.min(QUESTIONS_PER_ROUND, orderedPool.length) - chunk.length)]
+        : chunk;
+
+    if (quizCycle === 0) return filledChunk;
+
+    return filledChunk.map((q, idx) => {
+      const indexedOptions = q.options.map((text, origIdx) => ({ text, isCorrect: origIdx === q.correctIndex }));
+      const shuffledOptions = seededShuffle(indexedOptions, quizCycle * 101 + idx * 37);
+      return {
+        ...q,
+        options: shuffledOptions.map((o) => o.text),
+        correctIndex: shuffledOptions.findIndex((o) => o.isCorrect),
+      };
+    });
+  }, [quiz, activeQuizRound, quizCycle]);
+
+  const applyNextQuizSet = useCallback(
+    (nextRound: number, nextCycle: number, notify = true) => {
+      setQuizRound(nextRound);
+      setQuizCycle(nextCycle);
+      setPendingNextQuiz(null);
+      setQuizAnswers({});
+      setQuizSubmitted(false);
+      setAutoAdvanceSeconds(null);
+      setAutoAdvancePaused(false);
+      try {
+        localStorage.setItem(QUIZ_ROUND_STORAGE_KEY, String(nextRound));
+        localStorage.setItem(QUIZ_CYCLE_STORAGE_KEY, String(nextCycle));
+      } catch {
+        // Ignore storage quota errors
+      }
+      if (notify) {
+        setQuizChangeNotice(
+          `Soal kuis otomatis berubah ke Paket ${nextRound + 1} dari ${totalQuizRounds} (${QUESTIONS_PER_ROUND} soal baru).`
+        );
+      }
+      requestAnimationFrame(() => {
+        quizSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    },
+    [totalQuizRounds]
+  );
+
+  useEffect(() => {
+    if (!showQuiz || !quizSubmitted || autoAdvancePaused || autoAdvanceSeconds === null || !pendingNextQuiz) {
+      return;
+    }
+    if (autoAdvanceSeconds <= 0) {
+      applyNextQuizSet(pendingNextQuiz.round, pendingNextQuiz.cycle, true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAutoAdvanceSeconds((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [showQuiz, quizSubmitted, autoAdvancePaused, autoAdvanceSeconds, pendingNextQuiz, applyNextQuizSet]);
+
+  useEffect(() => {
+    if (mode !== 'ulum' || showQuiz) {
+      setIsChapterPopupOpen(false);
+    }
+  }, [mode, showQuiz]);
+
+  useEffect(() => {
+    if (isChapterPopupOpen && chapterPopupBodyRef.current) {
+      chapterPopupBodyRef.current.scrollTop = 0;
+    }
+  }, [isChapterPopupOpen, selectedSlug]);
+
+  useEffect(() => {
+    if (!isChapterPopupOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsChapterPopupOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isChapterPopupOpen]);
 
   if (loading) {
     return (
@@ -464,7 +618,19 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
 
   // BAGIAN 7: ULUMUL QUR'AN + QUIZ
   const activeChapter = chapters.find((c) => c.slug === selectedSlug) || chapters[0];
-  const score = quiz.reduce((acc, q) => (quizAnswers[q.id] === q.correctIndex ? acc + 1 : acc), 0);
+  const activeChapterIndex = activeChapter
+    ? chapters.findIndex((c) => c.slug === activeChapter.slug)
+    : -1;
+  const prevChapter = activeChapterIndex > 0 ? chapters[activeChapterIndex - 1] : null;
+  const nextChapter =
+    activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1
+      ? chapters[activeChapterIndex + 1]
+      : null;
+  const score = activeRoundQuiz.reduce(
+    (acc, q) => (quizAnswers[q.id] === q.correctIndex ? acc + 1 : acc),
+    0
+  );
+  const answeredCount = activeRoundQuiz.filter((q) => quizAnswers[q.id] !== undefined).length;
 
   const ulumJewelTones = [
     {
@@ -506,10 +672,40 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
   ];
 
   const handleSubmitQuiz = () => {
+    const nextRoundRaw = activeQuizRound + 1;
+    const nextRound = nextRoundRaw % totalQuizRounds;
+    const nextCycle = nextRoundRaw >= totalQuizRounds ? quizCycle + 1 : quizCycle;
+
     setQuizSubmitted(true);
-    if (firebaseUser) {
-      recordProgress('quiz', 'ulumul-quran-1', Math.round((score / Math.max(quiz.length, 1)) * 100)).catch(() => {});
+    setQuizChangeNotice(null);
+    setPendingNextQuiz({ round: nextRound, cycle: nextCycle });
+    setAutoAdvancePaused(false);
+    setAutoAdvanceSeconds(8);
+
+    // Persist the next package immediately so re-opening or refreshing loads fresh questions
+    try {
+      localStorage.setItem(QUIZ_ROUND_STORAGE_KEY, String(nextRound));
+      localStorage.setItem(QUIZ_CYCLE_STORAGE_KEY, String(nextCycle));
+    } catch {
+      // Ignore storage quota errors
     }
+
+    if (firebaseUser) {
+      recordProgress(
+        'quiz',
+        `ulumul-quran-paket-${activeQuizRound + 1}`,
+        Math.round((score / Math.max(activeRoundQuiz.length, 1)) * 100)
+      ).catch(() => {});
+    }
+  };
+
+  const handleToggleQuiz = () => {
+    if (showQuiz && quizSubmitted && pendingNextQuiz) {
+      applyNextQuizSet(pendingNextQuiz.round, pendingNextQuiz.cycle, false);
+      setShowQuiz(false);
+      return;
+    }
+    setShowQuiz((v) => !v);
   };
 
   return (
@@ -532,7 +728,7 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
           <div className="pt-5">
             <button
               type="button"
-              onClick={() => setShowQuiz((v) => !v)}
+              onClick={handleToggleQuiz}
               className="px-4 py-2 rounded-lg bg-[#C7A56B] text-[#022C22] text-xs font-semibold hover:bg-[#DFB76E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {showQuiz ? 'Kembali ke Materi 20 Bab' : 'Uji Pemahaman: Kuis Ulumul Qur\'an'}
@@ -551,25 +747,52 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
       </section>
 
       {showQuiz ? (
-        <section className="bg-[#143658] dark:bg-[#102B47] border border-[#78A6D8]/45 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+        <section
+          ref={quizSectionRef}
+          className="bg-[#143658] dark:bg-[#102B47] border border-[#78A6D8]/45 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#78A6D8]/30 pb-4">
-            <div>
+            <div className="space-y-1">
               <h2 className="font-display text-2xl font-semibold text-white">
                 Kuis Ilmiah Ulumul Qur&apos;an
               </h2>
               <p className="text-xs text-[#CCE0F5]">
-                Setiap soal dilengkapi penjelasan ilmiah dan rujukan kitab mu&apos;tabar.
+                Paket <span className="font-mono-data tabular-nums text-[#F5DFB3] font-semibold">{activeQuizRound + 1}</span> dari{' '}
+                <span className="font-mono-data tabular-nums">{totalQuizRounds}</span> ·{' '}
+                <span className="font-mono-data tabular-nums">{activeRoundQuiz.length}</span> Soal per Sesi (Bank{' '}
+                <span className="font-mono-data tabular-nums">{quiz.length}</span> Soal) · Otomatis berganti setelah kuis diselesaikan
               </p>
             </div>
-            {quizSubmitted && (
-              <div className="font-mono-data text-lg font-semibold text-[#F5DFB3]">
-                Skor: {score} / {quiz.length}
+            {quizSubmitted ? (
+              <div className="font-mono-data tabular-nums text-lg font-semibold text-[#F5DFB3]">
+                Skor: {score} / {activeRoundQuiz.length}
+              </div>
+            ) : (
+              <div className="font-mono-data tabular-nums text-xs text-[#CCE0F5]">
+                Terjawab {answeredCount} / {activeRoundQuiz.length} soal
               </div>
             )}
           </div>
 
+          {quizChangeNotice && !quizSubmitted && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-3.5 rounded-xl bg-[#063D30] border border-[#72C2A8]/45 text-xs text-[#E4EDE9] flex items-center justify-between gap-3"
+            >
+              <span>{quizChangeNotice}</span>
+              <button
+                type="button"
+                onClick={() => setQuizChangeNotice(null)}
+                className="text-[#F5DFB3] hover:text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           <div className="space-y-6">
-            {quiz.map((q, idx) => (
+            {activeRoundQuiz.map((q, idx) => (
               <div key={q.id} className="p-5 rounded-xl bg-[#0C223A]/85 border border-[#78A6D8]/25 space-y-3">
                 <h3 className="text-sm font-semibold text-white">
                   {idx + 1}. {q.question}
@@ -584,8 +807,11 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                         key={oIdx}
                         type="button"
                         disabled={quizSubmitted}
-                        onClick={() => setQuizAnswers((prev) => ({ ...prev, [q.id]: oIdx }))}
-                        className={`text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                        onClick={() => {
+                          setQuizChangeNotice(null);
+                          setQuizAnswers((prev) => ({ ...prev, [q.id]: oIdx }));
+                        }}
+                        className={`text-left p-3 rounded-xl border text-xs transition-colors flex items-start justify-between gap-2.5 cursor-pointer disabled:cursor-default ${
                           isRight
                             ? 'bg-[#063D30] border-[#72C2A8] text-white font-semibold'
                             : isWrong
@@ -595,14 +821,26 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                                 : 'bg-[#143658] border-[#78A6D8]/35 text-[#EAF2FA] hover:border-[#C7A56B]'
                         }`}
                       >
-                        {opt}
+                        <span>{opt}</span>
+                        {isRight && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#9EF0D1] whitespace-nowrap shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Benar</span>
+                          </span>
+                        )}
+                        {isWrong && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#F6C8D1] whitespace-nowrap shrink-0">
+                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Salah</span>
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
                 {quizSubmitted && (
                   <div className="p-3.5 rounded-lg bg-[#063D30] border border-[#72C2A8]/35 text-xs text-[#E4EDE9]">
-                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1.5 text-[#F5DFB3]" />
+                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1.5 text-[#F5DFB3]" aria-hidden="true" />
                     <strong className="text-[#F5DFB3]">Penjelasan:</strong> {q.explanation} ({q.reference})
                   </div>
                 )}
@@ -610,73 +848,202 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
             ))}
           </div>
 
-          <div className="flex items-center gap-3 pt-2">
+          {quizSubmitted && pendingNextQuiz && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-4 rounded-xl bg-[#0C223A]/95 border border-[#C7A56B]/50 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="text-xs text-[#E5DEC9]">
+                {autoAdvancePaused ? (
+                  <span>
+                    Perpindahan otomatis dijeda agar Anda dapat membaca pembahasan. Paket berikutnya: Paket{' '}
+                    <span className="font-mono-data tabular-nums text-[#F5DFB3] font-semibold">
+                      {pendingNextQuiz.round + 1}
+                    </span>
+                    .
+                  </span>
+                ) : (
+                  <span>
+                    Kuis selesai. Soal otomatis berubah ke{' '}
+                    <strong className="text-[#F5DFB3]">
+                      Paket {pendingNextQuiz.round + 1} dari {totalQuizRounds}
+                    </strong>{' '}
+                    dalam{' '}
+                    <span className="font-mono-data tabular-nums text-[#F5DFB3] font-semibold">
+                      {autoAdvanceSeconds ?? 0}
+                    </span>{' '}
+                    detik...
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAutoAdvancePaused((p) => !p)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#143658] hover:bg-[#1B4773] border border-[#78A6D8]/45 text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {autoAdvancePaused ? (
+                    <>
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Lanjutkan Hitung Mundur</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Jeda untuk Baca Pembahasan</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyNextQuizSet(pendingNextQuiz.round, pendingNextQuiz.cycle, true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Ganti ke Soal Baru Sekarang</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             {!quizSubmitted ? (
               <button
                 type="button"
                 onClick={handleSubmitQuiz}
                 className="px-5 py-2.5 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Periksa Jawaban
+                Periksa Jawaban &amp; Selesaikan Kuis
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuizAnswers({});
-                  setQuizSubmitted(false);
-                }}
-                className="px-5 py-2.5 rounded-lg bg-[#063D30] hover:bg-[#0A5745] border border-[#C7A56B]/45 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Ulangi Kuis
-              </button>
+              pendingNextQuiz && (
+                <button
+                  type="button"
+                  onClick={() => applyNextQuizSet(pendingNextQuiz.round, pendingNextQuiz.cycle, true)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#063D30] hover:bg-[#0A5745] border border-[#C7A56B]/45 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Lanjut ke Paket Soal Baru (Paket {pendingNextQuiz.round + 1})</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )
             )}
           </div>
         </section>
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* 20 Chapters Index */}
-          <div className="lg:col-span-4 space-y-2 max-h-[680px] overflow-y-auto pr-1">
-            {chapters.map((ch, idx) => {
-              const active = activeChapter?.slug === ch.slug;
-              const tone = ulumJewelTones[idx % ulumJewelTones.length];
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => setSelectedSlug(ch.slug)}
-                  className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                    active
-                      ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
-                      : `${tone.surface} text-[#F8F5EC]`
-                  }`}
-                >
-                  <span className="text-xs font-semibold">
-                    {String(ch.orderIndex).padStart(2, '0')}. {ch.title}
-                  </span>
-                  <span className={`font-arabic-standard text-sm shrink-0 ${active ? 'text-[#022C22]' : tone.arabic}`}>
-                    {ch.arabicTitle}
-                  </span>
-                </button>
-              );
-            })}
+          {/* 20 Chapters Index — Upward Elegant Glide */}
+          <div className="lg:col-span-4 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
+              <span className="text-xs font-mono-data font-semibold text-[#4A5D55] dark:text-[#C5D1CC]">
+                {chapters.length} Cabang Ulumul Qur&apos;an
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsUlumFlowPaused((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#063D30] hover:bg-[#0A5745] border border-[#C7A56B]/45 text-[11px] font-medium text-[#F5DFB3] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                {isUlumFlowPaused ? (
+                  <>
+                    <Play className="w-3 h-3" aria-hidden="true" />
+                    <span>Alirkan</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3 h-3" aria-hidden="true" />
+                    <span>Jeda</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div
+              className={`surah-vertical-col h-[640px] rounded-2xl border border-[#D8D0C0]/80 dark:border-[#124538] bg-[#F3EEE3]/65 dark:bg-[#022119]/65 px-2.5 py-2 ${
+                isUlumFlowPaused || isChapterPopupOpen ? 'surah-vertical-paused' : ''
+              }`}
+            >
+              <div
+                className="surah-vertical-track"
+                style={{ animationDuration: `${Math.max(84, chapters.length * 4.5)}s` }}
+              >
+                {[false, true].map((isClone) => (
+                  <div
+                    key={isClone ? 'clone' : 'primary'}
+                    aria-hidden={isClone || undefined}
+                    className={`${isClone ? 'surah-vertical-clone ' : ''}flex flex-col gap-2 pb-2`}
+                  >
+                    {chapters.map((ch, idx) => {
+                      const active = activeChapter?.slug === ch.slug;
+                      const tone = ulumJewelTones[idx % ulumJewelTones.length];
+                      return (
+                        <button
+                          key={`${isClone ? 'clone-' : ''}${ch.id}`}
+                          type="button"
+                          tabIndex={isClone ? -1 : undefined}
+                          onClick={() => {
+                            setSelectedSlug(ch.slug);
+                            setIsChapterPopupOpen(true);
+                          }}
+                          className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-center justify-between gap-2 shrink-0 cursor-pointer ${
+                            active
+                              ? 'bg-[#C7A56B] dark:bg-[#DFB76E] text-[#022C22] border-[#022C22] dark:border-white shadow-md'
+                              : `${tone.surface} text-[#F8F5EC]`
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">
+                            {String(ch.orderIndex).padStart(2, '0')}. {ch.title}
+                          </span>
+                          <span className={`font-arabic-standard text-sm shrink-0 ${active ? 'text-[#022C22]' : tone.arabic}`}>
+                            {ch.arabicTitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Active Ulum Chapter Detail */}
           {activeChapter && (
-            <article className="lg:col-span-8 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6">
+            <article
+              onClick={() => setIsChapterPopupOpen(true)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setIsChapterPopupOpen(true);
+                }
+              }}
+              className="lg:col-span-8 bg-[#063D30] dark:bg-[#042E24] border border-[#C7A56B]/50 hover:border-[#F5DFB3] text-[#F8F5EC] rounded-2xl p-6 lg:p-8 space-y-6 transition-colors cursor-pointer"
+            >
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#C7A56B]/30 pb-4">
                 <div>
-                  <span className="text-xs font-mono-data text-[#F5DFB3]">
-                    Bab {activeChapter.orderIndex} dari 20
+                  <span className="text-xs font-mono-data tabular-nums text-[#F5DFB3]">
+                    Bab {activeChapter.orderIndex} dari {chapters.length}
                   </span>
                   <h2 className="font-display text-3xl font-semibold text-white mt-1">
                     {activeChapter.title}
                   </h2>
                 </div>
-                <span className="font-arabic-standard text-2xl text-[#E5C384]">
-                  {activeChapter.arabicTitle}
-                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-arabic-standard text-2xl text-[#E5C384]">
+                    {activeChapter.arabicTitle}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsChapterPopupOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Buka Pop-Up Detail</span>
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-4 text-sm leading-relaxed">
@@ -719,7 +1086,10 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
                           <span className={tone.sub}>{ev.note}</span>
                           <button
                             type="button"
-                            onClick={() => onNavigate('verse', { verseKey: ev.verseKey })}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigate('verse', { verseKey: ev.verseKey });
+                            }}
                             className="px-3 py-1 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-mono-data font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                           >
                             Bedah QS. {ev.verseKey} →
@@ -757,6 +1127,199 @@ export const UlumAndReferencesView: React.FC<UlumAndReferencesProps> = ({ mode, 
             </article>
           )}
         </section>
+      )}
+
+      {/* Foreground Pop-Up Rincian Detail Bab Ulumul Qur'an */}
+      {isChapterPopupOpen && activeChapter && !showQuiz && (
+        <div
+          className="fixed inset-0 z-50 bg-[#021C16]/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+          onClick={() => setIsChapterPopupOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ulum-popup-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surah-popup-enter w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl overflow-hidden bg-[#FBF9F5] dark:bg-[#03261E] border border-[#C7A56B]/60 shadow-2xl"
+          >
+            {/* Pop-Up Header */}
+            <div className="bg-[#063D30] dark:bg-[#042E24] text-[#F8F5EC] border-b border-[#C7A56B]/40 px-6 py-5 flex items-start justify-between gap-4 shrink-0">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono-data tabular-nums text-[#E5C384]">
+                  <span>Bab {String(activeChapter.orderIndex).padStart(2, '0')} dari {chapters.length}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Ensiklopedia Ulumul Qur&apos;an</span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <h2
+                    id="ulum-popup-title"
+                    className="font-display text-2xl sm:text-3xl font-semibold text-white"
+                  >
+                    {activeChapter.title}
+                  </h2>
+                  <span className="font-arabic-standard text-2xl text-[#E5C384]">
+                    {activeChapter.arabicTitle}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChapterPopupOpen(false)}
+                aria-label="Tutup jendela detail bab Ulumul Qur'an"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#042820] hover:bg-[#C7A56B] text-[#F8F5EC] hover:text-[#022C22] border border-[#C7A56B]/45 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+                <span>Tutup</span>
+              </button>
+            </div>
+
+            {/* Pop-Up Scrollable Body */}
+            <div ref={chapterPopupBodyRef} className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* Definisi & Sejarah */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-5 rounded-xl bg-[#143658] border border-[#78A6D8]/45 text-[#F2F6FB] space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#B8D7F7]">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" />
+                    <span>Definisi &amp; Ruang Lingkup</span>
+                  </div>
+                  <p className="text-sm leading-relaxed text-[#EEF6FD]">
+                    {activeChapter.definition}
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-xl bg-[#0F464B] border border-[#6CC2C7]/45 text-[#EEF9FA] space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#B5ECEF]">
+                    <History className="w-4 h-4" aria-hidden="true" />
+                    <span>Tinjauan Sejarah Ilmu</span>
+                  </div>
+                  <p className="text-sm leading-relaxed text-[#E6F7F8]">
+                    {activeChapter.historicalOverview}
+                  </p>
+                </div>
+              </div>
+
+              {/* Penjelasan Ilmiah Terperinci */}
+              <div className="rounded-2xl bg-[#063D30] dark:bg-[#042E24] border border-[#72C2A8]/40 text-[#F8F5EC] p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#F5DFB3]">
+                  <ScrollText className="w-4 h-4" aria-hidden="true" />
+                  <span>Penjelasan Ilmiah Terperinci</span>
+                </div>
+                <p className="text-sm sm:text-base text-[#F2EEE4] leading-relaxed">
+                  {activeChapter.detailedExplanation}
+                </p>
+              </div>
+
+              {/* Contoh Ayat Pendukung */}
+              {activeChapter.exampleVerses.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-xs uppercase tracking-widest font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                    Contoh Ayat Pendukung ({activeChapter.exampleVerses.length})
+                  </h3>
+                  {activeChapter.exampleVerses.map((ev, idx) => {
+                    const tone = ulumJewelTones[(idx + 2) % ulumJewelTones.length];
+                    return (
+                      <div
+                        key={ev.verseKey}
+                        className={`p-5 rounded-2xl border space-y-3 ${tone.surface}`}
+                      >
+                        <p className="font-arabic-uthmani text-2xl sm:text-3xl text-right text-white leading-loose">
+                          {ev.arabicText}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/15 text-xs">
+                          <span className={`${tone.sub} leading-relaxed`}>{ev.note}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsChapterPopupOpen(false);
+                              onNavigate('verse', { verseKey: ev.verseKey });
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#C7A56B] hover:bg-[#DFB76E] text-[#022C22] font-mono-data font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                          >
+                            Bedah QS. {ev.verseKey} →
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Pendapat Ulama & Kaidah */}
+              {activeChapter.scholarlyOpinions.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-widest font-semibold text-[#7A6438] dark:text-[#C7A56B]">
+                    <Scale className="w-4 h-4" aria-hidden="true" />
+                    <span>Pendapat Ulama &amp; Kaidah ({activeChapter.scholarlyOpinions.length})</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {activeChapter.scholarlyOpinions.map((op, i) => {
+                      const tone = ulumJewelTones[(i + 4) % ulumJewelTones.length];
+                      return (
+                        <div
+                          key={i}
+                          className={`p-4 rounded-xl border text-xs space-y-2 ${tone.surface}`}
+                        >
+                          <div className="font-semibold text-[#F5DFB3] text-sm">{op.scholar}</div>
+                          <p className="text-[#F8F5EC] leading-relaxed">{op.opinion}</p>
+                          <div className={`font-mono-data text-[11px] ${tone.sub}`}>
+                            Rujukan: {op.source}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Referensi Kitab */}
+              {activeChapter.bookReferences.length > 0 && (
+                <div className="rounded-xl bg-[#F2EDE1] dark:bg-[#042E24] border border-[#D8D0C0] dark:border-[#124538] p-4 text-xs text-[#14241E] dark:text-[#DFD8CA]">
+                  <strong className="text-[#063D30] dark:text-[#F5DFB3]">Referensi Kitab Induk: </strong>
+                  {activeChapter.bookReferences.join(' · ')}
+                </div>
+              )}
+            </div>
+
+            {/* Pop-Up Footer Navigation */}
+            <div className="border-t border-[#D8D0C0] dark:border-[#124538] bg-[#F2EDE1] dark:bg-[#022019] px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!prevChapter}
+                  onClick={() => prevChapter && setSelectedSlug(prevChapter.slug)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#042E24] border border-[#D8D0C0] dark:border-[#124538] text-xs font-medium text-[#063D30] dark:text-[#F8F5EC] disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="max-w-[220px] truncate">
+                    {prevChapter
+                      ? `Bab ${String(prevChapter.orderIndex).padStart(2, '0')}: ${prevChapter.title}`
+                      : 'Awal Daftar'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextChapter}
+                  onClick={() => nextChapter && setSelectedSlug(nextChapter.slug)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#042E24] border border-[#D8D0C0] dark:border-[#124538] text-xs font-medium text-[#063D30] dark:text-[#F8F5EC] disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default"
+                >
+                  <span className="max-w-[220px] truncate">
+                    {nextChapter
+                      ? `Bab ${String(nextChapter.orderIndex).padStart(2, '0')}: ${nextChapter.title}`
+                      : 'Akhir Daftar'}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChapterPopupOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-[#063D30] hover:bg-[#0A4F3E] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

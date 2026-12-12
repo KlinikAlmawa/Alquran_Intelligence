@@ -1,16 +1,21 @@
 import { eq } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, withDbRetry } from './index.ts';
 import { users } from './schema.ts';
 
 export async function getOrCreateUser(uid: string, email: string, displayName?: string | null) {
-  try {
+  return withDbRetry(async () => {
     const existing = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
     if (existing.length > 0) {
+      const current = existing[0];
+      const nextDisplayName = displayName ?? current.displayName;
+      if (current.email === email && current.displayName === nextDisplayName) {
+        return current;
+      }
       const updated = await db
         .update(users)
         .set({
           email,
-          displayName: displayName ?? existing[0].displayName,
+          displayName: nextDisplayName,
           updatedAt: new Date(),
         })
         .where(eq(users.uid, uid))
@@ -41,8 +46,6 @@ export async function getOrCreateUser(uid: string, email: string, displayName?: 
       .returning();
 
     return inserted[0];
-  } catch (error) {
-    console.error('Failed to getOrCreateUser:', error);
-    throw new Error('Failed to synchronize user account.', { cause: error });
-  }
+  }, 'getOrCreateUser');
 }
+

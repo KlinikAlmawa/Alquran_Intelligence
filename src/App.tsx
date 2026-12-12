@@ -45,6 +45,8 @@ const AppShell: React.FC = () => {
   const [activeSurahId, setActiveSurahId] = useState<number>(1);
   const [activeVerseKey, setActiveVerseKey] = useState<string>('1:1');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [verseHighlightQuery, setVerseHighlightQuery] = useState<string>('');
+  const [cameFromSearch, setCameFromSearch] = useState<boolean>(false);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -110,16 +112,30 @@ const AppShell: React.FC = () => {
     };
   }, [fetchOverview]);
 
-  const handleNavigate = (
-    tab: WorkspaceTab,
-    payload?: { surahId?: number; verseKey?: string; query?: string }
-  ) => {
-    if (payload?.surahId) setActiveSurahId(payload.surahId);
-    if (payload?.verseKey) setActiveVerseKey(payload.verseKey);
-    if (payload?.query !== undefined) setSearchQuery(payload.query);
-    setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleNavigate = useCallback(
+    (
+      tab: WorkspaceTab,
+      payload?: { surahId?: number; verseKey?: string; query?: string; fromSearch?: boolean }
+    ) => {
+      if (payload?.surahId) setActiveSurahId(payload.surahId);
+      if (payload?.verseKey) setActiveVerseKey(payload.verseKey);
+      if (payload?.query !== undefined) setSearchQuery(payload.query);
+      if (tab === 'verse') {
+        if (payload?.fromSearch) {
+          setCameFromSearch(true);
+          setVerseHighlightQuery(payload.query ?? '');
+        } else if (payload?.verseKey) {
+          setCameFromSearch(false);
+          setVerseHighlightQuery('');
+        }
+      } else if (tab !== 'statistics') {
+        setCameFromSearch(false);
+      }
+      setActiveTab(tab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
 
   const isLibraryActive = ['history', 'makkiyah', 'ulum', 'themes', 'stories', 'mushaf', 'references'].includes(
     activeTab
@@ -254,10 +270,12 @@ const AppShell: React.FC = () => {
                   className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isCurrent
                       ? 'bg-[#063D30] text-white'
-                      : 'text-[#4A5D55] dark:text-[#A9BBB3] hover:bg-[#F2EDE1] dark:hover:bg-[#022C22]'
+                      : 'hover:bg-[#F2EDE1] dark:hover:bg-[#022C22]'
                   }`}
                 >
-                  {item.label}
+                  <span className={isCurrent ? 'emerald-gold-text-dark font-semibold' : 'emerald-gold-text-light'}>
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
@@ -292,6 +310,28 @@ const AppShell: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Slow Blinking Gold-Emerald Marquee Directly Below Al-Qur'an Intelligence Header */}
+        {!readingMode && (
+          <div className="bg-gradient-to-r from-[#042A21] via-[#063D30] to-[#042A21] border-t border-[#C7A56B]/30 py-1.5">
+            <div className="max-w-[1360px] mx-auto px-6 dashboard-marquee-container dashboard-marquee-mask overflow-hidden">
+              <div className="dashboard-marquee-track dashboard-marquee-track-grand whitespace-nowrap text-xs font-medium tracking-wide">
+                <span className="inline-flex items-center gap-6 pr-6">
+                  <span className="emerald-gold-text-dark">
+                    The Complete Digital Qur&apos;an Knowledge Library · 114 Surah · 6.236 Ayat Rasm Utsmani · 30 Juz · 6 Kitab Tafsir Mu&apos;tabar · Asbabun Nuzul · Ulumul Qur&apos;an · Peta Munasabah
+                  </span>
+                  <span aria-hidden="true" className="text-[10px] text-[#C7A56B]">✦</span>
+                </span>
+                <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-6 pr-6">
+                  <span className="emerald-gold-text-dark">
+                    The Complete Digital Qur&apos;an Knowledge Library · 114 Surah · 6.236 Ayat Rasm Utsmani · 30 Juz · 6 Kitab Tafsir Mu&apos;tabar · Asbabun Nuzul · Ulumul Qur&apos;an · Peta Munasabah
+                  </span>
+                  <span className="text-[10px] text-[#C7A56B]">✦</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Content Container */}
@@ -348,6 +388,12 @@ const AppShell: React.FC = () => {
               <VerseDissectionView
                 verseKey={activeVerseKey}
                 surahs={overview.surahsSummary}
+                searchHighlightQuery={verseHighlightQuery}
+                onBackToSearch={
+                  cameFromSearch
+                    ? () => handleNavigate('statistics', { query: searchQuery })
+                    : undefined
+                }
                 onNavigate={handleNavigate}
               />
             )}
@@ -383,12 +429,27 @@ const AppShell: React.FC = () => {
       {!readingMode && (
         <footer className="border-t border-[#D8D0C0] dark:border-[#124538] py-8 mt-12 no-print">
           <div className="max-w-[1360px] mx-auto px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#5A6B63] dark:text-[#9CB0A7]">
-            <div>
-              <span className="font-display text-base font-semibold text-[#063D30] dark:text-[#C7A56B]">
+            <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xl">
+              <span className="font-display text-base font-semibold text-[#063D30] dark:text-[#C7A56B] whitespace-nowrap shrink-0">
                 Al-Qur&apos;an Intelligence
               </span>
-              <span className="mx-2">·</span>
-              <span>The Complete Digital Qur&apos;an Knowledge Library</span>
+              <span aria-hidden="true">·</span>
+              <div className="dashboard-marquee-container dashboard-marquee-mask overflow-hidden flex-1 min-w-0">
+                <span className="dashboard-marquee-track dashboard-marquee-track-slow whitespace-nowrap">
+                  <span className="inline-flex items-center gap-5 pr-5">
+                    <span className="emerald-gold-text-light font-medium">
+                      The Complete Digital Qur&apos;an Knowledge Library · 114 Surah · 6.236 Ayat Terverifikasi
+                    </span>
+                    <span aria-hidden="true" className="text-[#C7A56B]">✦</span>
+                  </span>
+                  <span aria-hidden="true" className="dashboard-marquee-clone inline-flex items-center gap-5 pr-5">
+                    <span className="emerald-gold-text-light font-medium">
+                      The Complete Digital Qur&apos;an Knowledge Library · 114 Surah · 6.236 Ayat Terverifikasi
+                    </span>
+                    <span className="text-[#C7A56B]">✦</span>
+                  </span>
+                </span>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <button

@@ -21,8 +21,15 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
   }
 
   const token = authHeader.split('Bearer ')[1];
+  let decodedToken: DecodedIdToken;
   try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch (error) {
+    console.error('Error verifying Firebase ID token:', error);
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+  }
+
+  try {
     req.user = decodedToken;
     req.dbUser = await getOrCreateUser(
       decodedToken.uid,
@@ -31,8 +38,8 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     );
     next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+    console.error('Error synchronizing user workspace record:', error);
+    return res.status(503).json({ error: 'Layanan database sementara sibuk. Silakan coba lagi.' });
   }
 };
 

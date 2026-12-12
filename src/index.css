@@ -149,12 +149,88 @@
   animation-direction: reverse;
 }
 
+@keyframes emerald-gold-gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes emerald-gold-blink-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1.12);
+  }
+  50% {
+    opacity: 0.52;
+    filter: brightness(0.9);
+  }
+}
+
+.emerald-gold-text-dark {
+  background-image: linear-gradient(
+    90deg,
+    #f5dfb3 0%,
+    #5ae2ba 24%,
+    #ffe7a8 50%,
+    #3ec495 76%,
+    #f5dfb3 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  will-change: opacity, filter, background-position;
+  animation:
+    emerald-gold-gradient-flow 10s linear infinite,
+    emerald-gold-blink-pulse 3.4s ease-in-out infinite;
+}
+
+.emerald-gold-text-light {
+  background-image: linear-gradient(
+    90deg,
+    #063d30 0%,
+    #b5822e 26%,
+    #0d6e55 52%,
+    #9e6f22 76%,
+    #063d30 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  will-change: opacity, filter, background-position;
+  animation:
+    emerald-gold-gradient-flow 10s linear infinite,
+    emerald-gold-blink-pulse 3.4s ease-in-out infinite;
+}
+
+.dark .emerald-gold-text-light {
+  background-image: linear-gradient(
+    90deg,
+    #f5dfb3 0%,
+    #5ae2ba 24%,
+    #ffe7a8 50%,
+    #3ec495 76%,
+    #f5dfb3 100%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .header-marquee-track,
   .dashboard-marquee-track {
     animation: none !important;
     width: auto;
     flex-wrap: wrap;
+  }
+  .emerald-gold-text-dark,
+  .emerald-gold-text-light {
+    animation: none !important;
+    opacity: 1 !important;
+    filter: none !important;
   }
   .header-marquee-clone,
   .dashboard-marquee-clone {
@@ -181,6 +257,42 @@
   .surah-marquee-row {
     -webkit-mask-image: none;
     mask-image: none;
+  }
+  .surah-vertical-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .surah-vertical-clone {
+    display: none;
+  }
+  .surah-vertical-col {
+    height: auto !important;
+    max-height: 620px;
+    overflow-y: auto !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  .surah-popup-enter {
+    animation: none !important;
+  }
+  .surah-chart-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .surah-chart-viewport {
+    overflow-x: auto !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  .juz-bar-pulse-0,
+  .juz-bar-pulse-1,
+  .juz-bar-pulse-2,
+  .juz-bar-pulse-3,
+  .juz-bar-pulse-4,
+  .juz-bar-pulse-5 {
+    animation: none !important;
+    opacity: 1 !important;
+    filter: none !important;
   }
 }
 
@@ -265,5 +377,143 @@
   animation-play-state: paused;
 }
 
+@keyframes surah-vertical-up {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, -50%, 0);
+  }
+}
 
+.surah-vertical-col {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    #000000 6%,
+    #000000 94%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    #000000 6%,
+    #000000 94%,
+    transparent 100%
+  );
+}
 
+.surah-vertical-track {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  animation-name: surah-vertical-up;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.surah-vertical-col:hover .surah-vertical-track,
+.surah-vertical-col:focus-within .surah-vertical-track,
+.surah-vertical-paused .surah-vertical-track {
+  animation-play-state: paused;
+}
+
+@keyframes surah-popup-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.surah-popup-enter {
+  animation: surah-popup-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes surah-chart-glide-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.surah-chart-viewport {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000000 0%,
+    #000000 96%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000000 0%,
+    #000000 96%,
+    transparent 100%
+  );
+}
+
+.surah-chart-track {
+  will-change: transform;
+  animation-name: surah-chart-glide-left;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.surah-chart-viewport:hover .surah-chart-track,
+.surah-chart-viewport:focus-within .surah-chart-track,
+.surah-chart-paused .surah-chart-track {
+  animation-play-state: paused;
+}
+
+@keyframes juz-bar-pulse-elegant {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+  50% {
+    opacity: 0.66;
+    filter: brightness(1.24);
+  }
+}
+
+.juz-bar-pulse-0,
+.juz-bar-pulse-1,
+.juz-bar-pulse-2,
+.juz-bar-pulse-3,
+.juz-bar-pulse-4,
+.juz-bar-pulse-5 {
+  animation-name: juz-bar-pulse-elegant;
+  animation-duration: 3.2s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.juz-bar-pulse-0 { animation-delay: 0s; }
+.juz-bar-pulse-1 { animation-delay: 0.45s; }
+.juz-bar-pulse-2 { animation-delay: 0.9s; }
+.juz-bar-pulse-3 { animation-delay: 1.35s; }
+.juz-bar-pulse-4 { animation-delay: 1.8s; }
+.juz-bar-pulse-5 { animation-delay: 2.25s; }
+
+.surah-chart-viewport:hover .juz-bar-pulse-0,
+.surah-chart-viewport:hover .juz-bar-pulse-1,
+.surah-chart-viewport:hover .juz-bar-pulse-2,
+.surah-chart-viewport:hover .juz-bar-pulse-3,
+.surah-chart-viewport:hover .juz-bar-pulse-4,
+.surah-chart-viewport:hover .juz-bar-pulse-5,
+.surah-chart-paused .juz-bar-pulse-0,
+.surah-chart-paused .juz-bar-pulse-1,
+.surah-chart-paused .juz-bar-pulse-2,
+.surah-chart-paused .juz-bar-pulse-3,
+.surah-chart-paused .juz-bar-pulse-4,
+.surah-chart-paused .juz-bar-pulse-5 {
+  animation-play-state: paused;
+}
